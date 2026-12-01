@@ -51,6 +51,10 @@ SideBySide.App  (WPF, MVVM)        ──▶  SideBySide.Shell (Win32/COM)  ─�
 - v2 설정의 `Sessions`는 `JsonSettingsStore.MigrateSessionsToSpaces`가 비교 Space로 바꾼다
 - 시작할 때 `SpaceSettings.Normalize`가 깨진 항목(null, 빠진 값, 비었거나 겹치는 Id)을 고친다. Id는 위치로 정해 같은 파일이면 늘 같다 ("기본"은 `Space.DefaultId`, 변환된 세션은 `session-n`)
 - 창이 여러 개면 같은 settings.json을 쓴다. `SaveState`가 저장 직전 `MergeSpacesFromDisk` → `SpaceSettings.Merge`(마지막으로 파일과 맞춘 내용 `_spaceBaseline` 기준 3방향 병합)로 다른 창의 추가·삭제·수정을 합친다. 활성 Space와 이 창에서 바꾼 Space는 이 창 내용이 이긴다
+- 보관 탭은 `TabViewModel.Suspend`로 폴더 감시·필터 갱신을 멈추고, 돌아올 때 `Resume`이 다시 읽는다. 보관은 최근 `MaxParkedSpaces`(3)개 Space까지이고 넘치면 가장 오래된 Space의 탭을 해제한다 (돌아오면 저장된 경로로 다시 만든다)
+- 명령줄 인수(`InitializeAsync`): 폴더 하나는 `PrepareSpaceForSingleOpen`(한 창 Space로 전환, 없으면 "탐색" 생성), 두 폴더·파일은 `PrepareSpaceForCompare`(같은 쌍의 비교 Space 재사용, 없으면 생성)로 열어 지금 Space를 덮어쓰지 않는다
+- Space 전환 목록(Alt+S, `StepSpace`): Alt 등 수정 키를 누른 채 실행하면 최근 순서(`_spaceMru`) 목록 `SwitcherItems`를 열고, 다시 누르면 선택을 옮긴다. `MainWindow`의 `PreviewKeyUp`이 수정 키가 모두 놓인 것을 보고 `CommitSpaceSwitcher`, Esc·창 비활성은 `CloseSpaceSwitcher`. 수정 키 없이 실행(메뉴 등)하면 목록 없이 바로 최근 Space로 간다
+- 번호 전환 `SwitchSpace1..9`는 환경설정에 대표 한 줄(`CommandIds.SwitchSpaceGroup`)만 보이고, `CommandRegistry.Compose`가 그 줄의 수정 키를 숫자 모두에 적용한다
 - Ctrl+Alt 단축키(Space 전환 등)는 `CommandHost.TextInputGuard`로 감싸 입력란에 포커스가 있으면 실행하지 않는다 (AltGr = Ctrl+Alt 자판에서 `{` `[` 등 입력 보호)
 
 ### 파일 작업 / 진행률

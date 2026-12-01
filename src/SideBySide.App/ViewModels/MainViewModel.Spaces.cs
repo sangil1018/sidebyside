@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SideBySide.Core.Filtering;
@@ -12,10 +13,15 @@ namespace SideBySide.App.ViewModels;
 /// Space(작업 공간): 창 구성 + 좌/우 탭 + 필터·비교 조건 묶음. 항상 하나가 활성이고,
 /// 전환할 때 현재 상태를 활성 Space에 기록한 뒤 대상 Space 상태를 불러온다.
 /// 떠난 Space의 탭은 실행 중에는 그대로 보관해 돌아오면 기록·정렬·선택이 유지된다.
+/// 보관 중인 탭은 폴더 감시를 멈추고, 최근 <see cref="MaxParkedSpaces"/>개 Space만 보관한다.
 /// </summary>
 public sealed partial class MainViewModel
 {
+    /// <summary>탭을 메모리에 보관해 둘 최근 Space 수. 넘으면 가장 오래 떠나 있던 Space의 탭을 해제한다 (돌아오면 저장된 경로로 다시 만든다).</summary>
+    internal const int MaxParkedSpaces = 3;
+
     private readonly Dictionary<string, ParkedTabs> _parked = [];
+    private readonly List<string> _parkOrder = []; // 오래 떠나 있던 순
     private bool _applyingSpace;
 
     /// <summary>이 창이 마지막으로 설정 파일과 맞춘 Space 내용 (Id → JSON). 여러 창 병합의 기준점.</summary>
@@ -23,6 +29,22 @@ public sealed partial class MainViewModel
 
     [ObservableProperty]
     private SpaceItemViewModel _activeSpace = null!;
+
+    /// <summary>최근에 쓴 순서의 Space Id (맨 앞이 활성). Alt+S 전환 목록 순서.</summary>
+    private readonly List<string> _spaceMru = [];
+
+    /// <summary>Space 전환 목록(Alt+Tab처럼 Alt+S를 누르는 동안 보이는 목록)이 열려 있는지.</summary>
+    [ObservableProperty]
+    private bool _isSwitcherOpen;
+
+    [ObservableProperty]
+    private SpaceItemViewModel? _switcherSelection;
+
+    /// <summary>전환 목록 항목 (최근에 쓴 순서).</summary>
+    public ObservableCollection<SpaceItemViewModel> SwitcherItems { get; } = [];
+
+    /// <summary>지금 눌려 있는 수정 키 (테스트가 바꿔 끼운다). 전환 목록은 수정 키를 놓으면 확정된다.</summary>
+    internal Func<ModifierKeys> HeldModifiers { get; set; } = () => Keyboard.Modifiers;
 
     /// <summary>제목 표시줄에 보이는 Space 목록 (설정의 <see cref="AppSettings.Spaces"/>와 같은 순서).</summary>
     public ObservableCollection<SpaceItemViewModel> Spaces { get; } = [];
@@ -48,8 +70,8 @@ public sealed partial class MainViewModel
     {
         var name = _ctx.Dialogs.Prompt(L.T("새 Space"), L.T("Space 이름"), SpaceSettings.NextName(_ctx.Settings));
         if (string.IsNullOrWhiteSpace(name)) return;
+        if (!CloseDiffForModeChange()) return; // 취소하면 Space를 만들지 않는다
 
-        CaptureActiveSpace();
         var space = new Space
         {
             Name = name.Trim(),
@@ -64,8 +86,10 @@ public sealed partial class MainViewModel
 
     public void DuplicateSpace(SpaceItemViewModel item)
     {
-        if (ReferenceEquals(item, ActiveSpace)) CaptureActiveSpace();
-        AddAndSwitch(item.Model.Clone(L.F("{0} 복사본", item.Name)), after: item);
+        if (!CloseDiffForModeChange()) return;
+        var active = ReferenceEquals(item, ActiveSpace);
+        if (active) CaptureActiveSpace(); // 복제는 지금 화면 상태 기준
+        AddAndSwitch(item.Model.Clone(L.F("{0} 복사본", item.Name)), after: item, captured: active);
     }
 
     public void RenameSpace(SpaceItemViewModel item)
@@ -85,12 +109,14 @@ public sealed partial class MainViewModel
         PersistSettings();
     }
 
-    public void MoveSpace(SpaceItemViewModel item, int delta)
+    public void MoveSpace(SpaceItemViewModel item, int delta) => MoveSpaceTo(item, Spaces.IndexOf(item) + delta);
+
+    /// <summary>Space를 목록의 <paramref name="index"/> 위치로 옮긴다 (칩 끌어 놓기).</summary>
+    public void MoveSpaceTo(SpaceItemViewModel item, int index)
     {
         var from = Spaces.IndexOf(item);
-        var to = from + delta;
-        if (from < 0 || to < 0 || to >= Spaces.Count) return;
-        Spaces.Move(from, to);
+        if (from < 0 || index < 0 || index >= Spaces.Count || index == from) return;
+        Spaces.Move(from, index);
         SyncSpaceOrder();
         PersistSettings();
     }
@@ -128,17 +154,148 @@ public sealed partial class MainViewModel
         return to >= 0 && to < Spaces.Count;
     }
 
-    private void CycleSpace(int delta)
+    /// <summary>
+    /// Alt+S / Alt+Shift+S (ego 브라우저·Windows Alt+Tab 방식).
+    /// 수정 키(Alt 등)를 누른 채면 최근 순서 목록을 열거나 다음/이전 항목으로 옮기고, 수정 키를 놓으면 <see cref="CommitSpaceSwitcher"/>.
+    /// 메뉴 등 수정 키 없이 실행하면 목록 없이 바로 최근 Space(거꾸로면 가장 오래된 Space)로 간다.
+    /// </summary>
+    public void StepSpace(int delta)
     {
         if (Spaces.Count < 2) return;
-        var index = (Spaces.IndexOf(ActiveSpace) + delta + Spaces.Count) % Spaces.Count;
-        SwitchSpace(Spaces[index]);
+        if (IsSwitcherOpen)
+        {
+            MoveSpaceSwitcher(delta);
+            return;
+        }
+
+        var order = SpacesByRecentUse();
+        if ((HeldModifiers() & (ModifierKeys.Alt | ModifierKeys.Control | ModifierKeys.Windows)) == ModifierKeys.None)
+        {
+            SwitchSpace(delta > 0 ? order[1] : order[^1]);
+            return;
+        }
+
+        foreach (var item in order) SwitcherItems.Add(item);
+        SwitcherSelection = delta > 0 ? order[1] : order[^1];
+        IsSwitcherOpen = true;
+    }
+
+    public void MoveSpaceSwitcher(int delta)
+    {
+        if (!IsSwitcherOpen || SwitcherItems.Count == 0) return;
+        var index = SwitcherSelection is null ? 0 : SwitcherItems.IndexOf(SwitcherSelection);
+        SwitcherSelection = SwitcherItems[((index + delta) % SwitcherItems.Count + SwitcherItems.Count) % SwitcherItems.Count];
+    }
+
+    /// <summary>전환 목록에서 고른 Space로 전환하고 닫는다 (Alt를 놓았을 때, Enter, 항목 클릭).</summary>
+    public void CommitSpaceSwitcher(SpaceItemViewModel? choice = null)
+    {
+        if (!IsSwitcherOpen) return;
+        var target = choice ?? SwitcherSelection;
+        CloseSpaceSwitcher();
+        if (target is not null && Spaces.Contains(target)) SwitchSpace(target);
+    }
+
+    /// <summary>전환하지 않고 닫는다 (Esc, 창을 떠남).</summary>
+    public void CloseSpaceSwitcher()
+    {
+        if (!IsSwitcherOpen) return;
+        IsSwitcherOpen = false;
+        SwitcherSelection = null;
+        SwitcherItems.Clear();
+    }
+
+    /// <summary>최근에 쓴 순서 (활성 Space가 맨 앞, 한 번도 안 쓴 Space는 목록 순서로 뒤에).</summary>
+    internal List<SpaceItemViewModel> SpacesByRecentUse()
+    {
+        var byId = Spaces.ToDictionary(i => i.Id, StringComparer.Ordinal);
+        var order = _spaceMru.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+        order.AddRange(Spaces.Where(i => !order.Contains(i)));
+        return order;
+    }
+
+    partial void OnSwitcherSelectionChanged(SpaceItemViewModel? oldValue, SpaceItemViewModel? newValue)
+    {
+        if (oldValue is not null) oldValue.IsSwitcherSelected = false;
+        if (newValue is not null) newValue.IsSwitcherSelected = true;
     }
 
     private void SwitchSpaceAt(int index)
     {
         if (index < Spaces.Count) SwitchSpace(Spaces[index]);
     }
+
+    /// <summary>실행 중 탭을 보관하고 있는 Space 수 (테스트·진단용).</summary>
+    internal int ParkedSpaceCount => _parked.Count;
+
+    /// <summary>
+    /// 외부(탐색기·명령줄)에서 폴더 하나를 열 때: 두 창·비교 Space를 덮어쓰지 않도록 한 창 Space에서 연다.
+    /// 지금이 한 창이면 그대로, 아니면 다른 한 창 Space로 전환하고, 없으면 "탐색" Space를 만든다.
+    /// </summary>
+    private void PrepareSpaceForSingleOpen()
+    {
+        if (!IsDualPane) return;
+        var target = Spaces.FirstOrDefault(i => !ReferenceEquals(i, ActiveSpace) && i.Model.Layout == SpaceLayout.Single);
+        if (target is null)
+        {
+            target = new SpaceItemViewModel(new Space
+            {
+                Name = L.T("탐색"),
+                Layout = SpaceLayout.Single,
+                Left = new PaneState { Tabs = [TabViewModel.ThisPc] },
+                Compare = Compare.Options,
+                Diff = _ctx.Settings.Diff,
+            });
+            Spaces.Add(target);
+            SyncSpaceOrder();
+        }
+
+        CaptureActiveSpace();
+        ApplySpace(target, parkCurrent: true);
+    }
+
+    /// <summary>
+    /// 외부에서 두 폴더를 비교로 열 때: 다른 비교 Space를 덮어쓰지 않도록, 같은 쌍을 보는 비교 Space가 있으면 그리로 가고
+    /// 없으면 새 비교 Space를 만든다. 전환했으면(비교가 이미 시작됨) true, 지금 Space가 바로 그 쌍이면 false.
+    /// </summary>
+    private bool PrepareSpaceForCompare(string left, string right)
+    {
+        if (IsCompareMode && SamePath(Left.ActiveTab.Path, left) && SamePath(Right.ActiveTab.Path, right)) return false;
+
+        var target = Spaces.FirstOrDefault(i => !ReferenceEquals(i, ActiveSpace) && i.Model.Layout == SpaceLayout.Compare
+                                                && SamePath(ActivePathOf(i.Model.Left), left) && SamePath(ActivePathOf(i.Model.Right), right));
+        if (target is null)
+        {
+            target = new SpaceItemViewModel(new Space
+            {
+                Name = $"{DisplayNameOf(left)} ↔ {DisplayNameOf(right)}",
+                Layout = SpaceLayout.Compare,
+                Left = new PaneState { Tabs = [left] },
+                Right = new PaneState { Tabs = [right] },
+                Compare = Compare.Options,
+                Diff = _ctx.Settings.Diff,
+            });
+            Spaces.Add(target);
+            SyncSpaceOrder();
+        }
+
+        CaptureActiveSpace();
+        ApplySpace(target, parkCurrent: true);
+        PersistSettings();
+        return true;
+
+        static string ActivePathOf(PaneState pane)
+            => pane.Tabs.Count == 0 ? TabViewModel.ThisPc : pane.Tabs[Math.Clamp(pane.ActiveTab, 0, pane.Tabs.Count - 1)];
+
+        static string DisplayNameOf(string path)
+        {
+            var name = Path.GetFileName(path.TrimEnd('\\'));
+            return name.Length > 0 ? name : path;
+        }
+    }
+
+    private static bool SamePath(string a, string b)
+        => string.Equals(TabViewModel.NormalizePath(a), TabViewModel.NormalizePath(b), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>시작할 때: 활성 Space를 정하고 그 상태를 현재 화면 상태(최상위 설정)에 옮긴다. 창·비교 뷰모델을 만들기 전에 부른다.</summary>
     private void LoadActiveSpaceIntoSettings()
@@ -155,6 +312,7 @@ public sealed partial class MainViewModel
         foreach (var space in _ctx.Settings.Spaces) Spaces.Add(new SpaceItemViewModel(space));
         var active = Spaces.First(i => i.Id == _ctx.Settings.ActiveSpaceId);
         active.IsActive = true;
+        _spaceMru.Add(active.Id);
         _spaceBaseline = SpaceSettings.Snapshots(_ctx.Settings.Spaces);
         return active;
     }
@@ -190,7 +348,11 @@ public sealed partial class MainViewModel
             int leftActive, rightActive;
             if (_parked.Remove(space.Id, out var parked))
             {
+                _parkOrder.Remove(space.Id);
                 (left, leftActive, right, rightActive) = (parked.Left, parked.LeftActive, parked.Right, parked.RightActive);
+
+                // 비교 Space는 비교가 두 탭을 다시 읽으므로 여기서 따로 읽지 않는다
+                foreach (var tab in left.Concat(right)) tab.Resume(refresh: space.Layout != SpaceLayout.Compare);
             }
             else
             {
@@ -202,7 +364,7 @@ public sealed partial class MainViewModel
             var oldLeft = Left.ReplaceTabs(left, leftActive);
             var oldRight = Right.ReplaceTabs(right, rightActive);
             var old = new ParkedTabs(oldLeft.Tabs, oldLeft.Active, oldRight.Tabs, oldRight.Active);
-            if (parkCurrent) _parked[leaving.Id] = old;
+            if (parkCurrent) Park(leaving.Id, old);
             else old.DisposeTabs();
 
             SpaceSettings.CopyToCurrent(space, s);
@@ -235,20 +397,26 @@ public sealed partial class MainViewModel
         FocusPaneRequested?.Invoke(this, ActivePane);
     }
 
-    private void AddAndSwitch(Space space, SpaceItemViewModel? after = null)
+    /// <summary>새 Space를 넣고 바로 전환한다. 호출자가 파일 비교 닫기 확인을 먼저 끝낸다.</summary>
+    /// <param name="captured">호출자가 방금 활성 Space를 기록했으면 true (다시 기록하지 않는다).</param>
+    private void AddAndSwitch(Space space, SpaceItemViewModel? after = null, bool captured = false)
     {
+        if (!captured) CaptureActiveSpace();
         var item = new SpaceItemViewModel(space);
         Spaces.Insert(Spaces.IndexOf(after ?? ActiveSpace) + 1, item);
         SyncSpaceOrder();
-        if (!CloseDiffForModeChange())
-        {
-            PersistSettings();
-            return;
-        }
-
-        CaptureActiveSpace();
         ApplySpace(item, parkCurrent: true);
         PersistSettings();
+    }
+
+    /// <summary>떠나는 Space의 탭을 보관한다: 감시를 멈추고, 보관 수가 넘치면 가장 오래된 것부터 해제한다.</summary>
+    private void Park(string id, ParkedTabs tabs)
+    {
+        DropParked(id);
+        foreach (var tab in tabs.Left.Concat(tabs.Right)) tab.Suspend();
+        _parked[id] = tabs;
+        _parkOrder.Add(id);
+        while (_parkOrder.Count > MaxParkedSpaces) DropParked(_parkOrder[0]);
     }
 
     /// <summary>
@@ -289,6 +457,7 @@ public sealed partial class MainViewModel
 
     private void DropParked(string id)
     {
+        _parkOrder.Remove(id);
         if (_parked.Remove(id, out var parked)) parked.DisposeTabs();
     }
 
@@ -316,6 +485,8 @@ public sealed partial class MainViewModel
     {
         if (oldValue is not null) oldValue.IsActive = false;
         newValue.IsActive = true;
+        _spaceMru.Remove(newValue.Id);
+        _spaceMru.Insert(0, newValue.Id);
     }
 
     /// <summary>떠난 Space의 탭 (실행 중에만 보관).</summary>

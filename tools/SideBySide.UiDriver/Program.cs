@@ -6,14 +6,14 @@ using SideBySide.UiDriver;
 
 // 사용법:
 //   SideBySide.UiDriver inspect <SideBySide.exe> [--depth N]
-//   SideBySide.UiDriver run <SideBySide.exe> --scenario smoke|compare-copy
+//   SideBySide.UiDriver run <SideBySide.exe> --scenario smoke|compare-copy|spaces
 // 앱은 임시 데이터 폴더·자동화 모드(화면 밖, 포커스 없음, 전역 단축키 없음)·진단 기록으로 뜬다.
 // 조작은 UI Automation 패턴만 쓰므로 사용자의 마우스·키보드·포커스를 건드리지 않는다.
 
 Console.OutputEncoding = Encoding.UTF8;
 if (args.Length < 2 || args[0] is not ("inspect" or "run"))
 {
-    Console.WriteLine("사용법: SideBySide.UiDriver inspect <exe> [--depth N] | run <exe> --scenario smoke|compare-copy");
+    Console.WriteLine("사용법: SideBySide.UiDriver inspect <exe> [--depth N] | run <exe> --scenario smoke|compare-copy|spaces");
     return 2;
 }
 
@@ -68,6 +68,9 @@ static int Run(string exe, string scenario)
                 break;
             case "compare-copy":
                 CompareCopy(exe, fixture, report);
+                break;
+            case "spaces":
+                Spaces(exe, fixture, report);
                 break;
             default:
                 Console.WriteLine($"알 수 없는 시나리오: {scenario}");
@@ -159,6 +162,85 @@ static void CompareCopy(string exe, string fixture, Report report)
     report.Step("비교 결과 정리 ('차이만'에서 같아진 ControlRoom이 빠짐)", () =>
         Wait.Until(() => !app.Items("left").Contains("ControlRoom") && app.Items("left").Count == app.Items("right").Count, StepTimeout, "행 정리"));
     report.Diag(app);
+}
+
+// Space 칩: 한 창 Space ↔ 비교 Space 전환, 설정 파일 즉시 저장, 탐색기에서 연 폴더가 비교 Space를 덮어쓰지 않는지
+static void Spaces(string exe, string fixture, Report report)
+{
+    var home = MakeDir(fixture, "home");
+    var l = MakeDir(fixture, "l");
+    var r = MakeDir(fixture, "r");
+    var opened = MakeDir(fixture, "opened");
+    File.WriteAllText(Path.Combine(home, "home.txt"), "h");
+    File.WriteAllText(Path.Combine(l, "only-l.txt"), "l");
+    File.WriteAllText(Path.Combine(r, "only-r.txt"), "r");
+    File.WriteAllText(Path.Combine(opened, "opened.txt"), "o");
+
+    JsonObject SpaceJson(string id, string name, string layout, string left, string? right) => new()
+    {
+        ["Id"] = id,
+        ["Name"] = name,
+        ["Layout"] = layout,
+        ["Left"] = new JsonObject { ["Tabs"] = new JsonArray(left), ["ActiveTab"] = 0 },
+        ["Right"] = right is null ? new JsonObject() : new JsonObject { ["Tabs"] = new JsonArray(right), ["ActiveTab"] = 0 },
+    };
+
+    JsonObject Seed(string activeId) => new()
+    {
+        ["Version"] = 3,
+        ["Theme"] = "Light",
+        ["ActiveSpaceId"] = activeId,
+        ["Spaces"] = new JsonArray(SpaceJson("browse", "browse", "Single", home, null), SpaceJson("cmp", "cmp", "Compare", l, r)),
+    };
+
+    using (var app = AppSession.Launch(exe, Seed("browse"), []))
+    {
+        report.Session = app;
+        report.Step("시작 (browse: 한 창)", () =>
+        {
+            Wait.Until(() => app.Items("left").Contains("home.txt"), StepTimeout, "왼쪽 목록");
+            var chips = app.Spaces();
+            if (!chips.SequenceEqual([("browse", true), ("cmp", false)]))
+                throw new InvalidOperationException("칩 상태: " + string.Join(", ", chips));
+        });
+        report.Step("cmp 칩 → 비교", () =>
+        {
+            app.SwitchSpace("cmp");
+            Wait.Until(() => app.Items("left").Contains("only-l.txt") && app.Items("right").Contains("only-r.txt")
+                             && app.Items("left").Count == app.Items("right").Count, StepTimeout, "비교 행 정렬");
+            Wait.Until(() => app.Spaces().Contains(("cmp", true)), StepTimeout, "cmp 활성 표시");
+        });
+        report.Step("전환 즉시 설정 저장", () =>
+        {
+            var saved = JsonNode.Parse(File.ReadAllText(Path.Combine(app.DataDir, "settings.json")))!;
+            if (saved["ActiveSpaceId"]?.GetValue<string>() != "cmp") throw new InvalidOperationException("활성 Space가 저장되지 않았습니다.");
+        });
+        report.Step("browse 칩 → 한 창 복원", () =>
+        {
+            app.SwitchSpace("browse");
+            Wait.Until(() => app.IsSelected("Mode.Single") && Same(app.Address("left"), home), StepTimeout, "한 창·주소 복원");
+            Wait.Until(() => app.Items("left").Contains("home.txt"), StepTimeout, "왼쪽 목록");
+        });
+        report.Diag(app);
+    }
+
+    // 비교 Space가 활성인 상태에서 탐색기가 폴더 하나를 연다
+    using (var app = AppSession.Launch(exe, Seed("cmp"), [opened]))
+    {
+        report.Session = app;
+        report.Step("외부 열기: 한 창 Space에서 열림", () =>
+        {
+            Wait.Until(() => app.IsSelected("Mode.Single") && Same(app.Address("left"), opened), StepTimeout, "한 창·열린 폴더");
+            Wait.Until(() => app.Spaces().Contains(("browse", true)), StepTimeout, "browse 활성");
+        });
+        report.Step("비교 Space는 그대로", () =>
+        {
+            app.SwitchSpace("cmp");
+            Wait.Until(() => Same(app.Address("left"), l) && Same(app.Address("right"), r)
+                             && app.Items("left").Contains("only-l.txt"), StepTimeout, "비교 Space 경로 유지");
+        });
+        report.Diag(app);
+    }
 }
 
 static JsonObject Settings(bool dual, bool compare, string left, string? right)

@@ -18,6 +18,10 @@ public sealed partial class SpaceItemViewModel(Space model) : ObservableObject
     [ObservableProperty]
     private bool _isActive;
 
+    /// <summary>Space 전환 목록(Alt+S)에서 지금 고른 항목인지.</summary>
+    [ObservableProperty]
+    private bool _isSwitcherSelected;
+
     public Space Model { get; } = model;
 
     public string Id => Model.Id;

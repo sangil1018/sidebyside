@@ -54,6 +54,20 @@
     <Setter Property="Padding" Value="8,2" />
     <Setter Property="Margin" Value="0,0,2,0" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <!-- 키보드로 칩에 왔을 때만 보이는 테두리 (Tab 이동 위치 표시) -->
+    <Setter Property="FocusVisualStyle">
+      <Setter.Value>
+        <Style>
+          <Setter Property="Control.Template">
+            <Setter.Value>
+              <ControlTemplate>
+                <Rectangle Margin="-1" RadiusX="4" RadiusY="4" Stroke="{DynamicResource Brush.Accent}" StrokeThickness="1.5" SnapsToDevicePixels="True" />
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </Setter.Value>
+    </Setter>
     <Style.Triggers>
       <DataTrigger Binding="{Binding IsActive}" Value="True">
         <Setter Property="Background" Value="{DynamicResource Brush.Selected}" />

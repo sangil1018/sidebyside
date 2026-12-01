@@ -92,7 +92,7 @@ public partial class SettingsDialog : Window
 
         _bindings = new Dictionary<string, string>(current.KeyBindings);
         _rows = CommandRegistry.Defaults
-            .Where(d => !d.IsAlternate && !d.IsFixed)
+            .Where(d => !d.IsAlternate && !d.IsFixed && !d.HiddenInSettings)
             .Select(d => new ShortcutRow { Id = d.Id, Title = d.Title, Scope = d.Scope })
             .ToList();
         ShortcutList.ItemsSource = _rows;
@@ -254,7 +254,7 @@ public partial class SettingsDialog : Window
         var composed = CommandRegistry.Compose(_bindings);
         foreach (var row in _rows)
         {
-            var gestures = composed.Where(d => d.Id == row.Id && d.Key != Key.None).Select(d => d.Gesture).ToList();
+            var gestures = composed.Where(d => d.Id == row.Id && d.Key != Key.None).Select(CommandRegistry.DisplayGesture).ToList();
             row.Gesture = gestures.Count > 0 ? string.Join(", ", gestures) : L.T("(없음)");
         }
     }
@@ -297,10 +297,26 @@ public partial class SettingsDialog : Window
             return;
         }
 
+        // 번호 전환 줄은 수정 키만 쓴다: 어떤 키를 눌렀든 1~9 전체에 그 수정 키가 붙는다
+        var isGroup = row.Id == CommandIds.SwitchSpaceGroup;
+        if (isGroup)
+        {
+            _pendingKey = Key.D1;
+            if (!GestureCodec.IsValid(_pendingKey, _pendingModifiers))
+            {
+                ShortcutHint.Text = L.T("이 조합은 쓸 수 없습니다. 글자·숫자 키는 Ctrl 또는 Alt와 함께 누르세요.");
+                return;
+            }
+
+            CaptureBox.Text = CommandDefinition.FormatGesture(_pendingKey, _pendingModifiers) + "~" + CommandIds.SpaceSlots;
+        }
+
         var candidate = GestureCodec.Format(_pendingKey, _pendingModifiers);
         var trial = new Dictionary<string, string>(_bindings) { [row.Id] = candidate };
-        var conflicts = CommandRegistry.Compose(trial)
-            .Where(d => d.Id != row.Id && d.Key == _pendingKey && d.Modifiers == _pendingModifiers && CommandRegistry.ScopesOverlap(d.Scope, row.Scope))
+        var composedTrial = CommandRegistry.Compose(trial);
+        var mine = composedTrial.Where(d => d.Id == row.Id || (isGroup && CommandIds.IsSwitchSpace(d.Id))).ToList();
+        var conflicts = composedTrial
+            .Where(d => !mine.Contains(d) && mine.Any(m => m.Key == d.Key && m.Modifiers == d.Modifiers && CommandRegistry.ScopesOverlap(d.Scope, row.Scope)))
             .ToList();
 
         if (conflicts.Count > 0)
@@ -311,7 +327,12 @@ public partial class SettingsDialog : Window
                 Title, MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (answer != MessageBoxResult.Yes) return;
 
-            foreach (var other in conflicts.DistinctBy(d => d.Id)) RemoveGesture(trial, other.Id, _pendingKey, _pendingModifiers);
+            foreach (var other in conflicts.DistinctBy(d => d.Id))
+            {
+                // 번호 전환과 겹치면 묶음 전체의 단축키를 뺀다 (숫자별로는 뺄 수 없다)
+                if (CommandIds.IsSwitchSpace(other.Id)) trial[CommandIds.SwitchSpaceGroup] = string.Empty;
+                else RemoveGesture(trial, other.Id, other.Key, other.Modifiers);
+            }
         }
 
         // 기본값과 같으면 덮어쓰기를 지워 보조 단축키도 되살린다

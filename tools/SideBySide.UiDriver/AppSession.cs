@@ -97,7 +97,28 @@ internal sealed class AppSession : IDisposable
         => FileList(side).FindAll(TreeScope.Children, ItemCondition)
             .Cast<AutomationElement>().Select(e => e.Current.Name).ToList();
 
+    /// <summary>제목 표시줄 Space 칩: (이름, 활성 여부).</summary>
+    public IReadOnlyList<(string Name, bool Active)> Spaces()
+        => Window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "Space.Item"))
+            .Cast<AutomationElement>()
+            .Select(e => (e.Current.Name, string.Equals(e.Current.ItemStatus, "True", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+    /// <summary>라디오 단추 등이 선택돼 있는지.</summary>
+    public bool IsSelected(string automationId)
+        => ((SelectionItemPattern)ById(automationId).GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
+
     // ── 조작 (모두 UI Automation 패턴, 마우스·키보드 없음) ───────────
+
+    /// <summary>이름으로 Space 칩을 눌러 전환.</summary>
+    public void SwitchSpace(string name)
+    {
+        var chip = Wait.Until(() => Window.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "Space.Item"),
+                new PropertyCondition(AutomationElement.NameProperty, name))),
+            TimeSpan.FromSeconds(10), "Space 칩 " + name);
+        ((InvokePattern)chip.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+    }
 
     public void Invoke(string automationId) => ((InvokePattern)ById(automationId).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
 

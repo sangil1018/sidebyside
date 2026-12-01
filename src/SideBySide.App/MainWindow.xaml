@@ -98,8 +98,12 @@
                   <DataTemplate DataType="{x:Type vm:SpaceItemViewModel}">
                     <Button Style="{StaticResource Button.SpaceChip}" ToolTip="{Binding ToolTip}"
                             AutomationProperties.AutomationId="Space.Item" AutomationProperties.Name="{Binding Name}"
+                            AutomationProperties.ItemStatus="{Binding IsActive}"
                             Command="{Binding DataContext.SelectSpaceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                            CommandParameter="{Binding}" MouseRightButtonUp="OnSpaceChipRightClick">
+                            CommandParameter="{Binding}" MouseRightButtonUp="OnSpaceChipRightClick"
+                            PreviewKeyDown="OnSpaceChipKeyDown" AllowDrop="True"
+                            PreviewMouseLeftButtonDown="OnSpaceChipMouseDown" PreviewMouseMove="OnSpaceChipMouseMove"
+                            DragOver="OnSpaceChipDragOver" Drop="OnSpaceChipDrop">
                       <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding Name}" MaxWidth="120" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
@@ -388,6 +392,47 @@
                        Foreground="{DynamicResource Brush.Accent}" />
           </StackPanel>
         </DockPanel>
+      </Border>
+
+      <!-- ── Space 전환 목록 (Alt+S, Windows Alt+Tab처럼 Alt를 놓으면 전환) ──────── -->
+      <Border x:Name="SpaceSwitcher" Grid.Row="0" Grid.RowSpan="5" Panel.ZIndex="100" Background="#40000000"
+              Visibility="{Binding IsSwitcherOpen, Converter={StaticResource BoolToVis}}"
+              AutomationProperties.AutomationId="Space.Switcher" MouseLeftButtonUp="OnSpaceSwitcherBackdropClick">
+        <Border HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="760" Padding="14,12"
+                Background="{DynamicResource Brush.Popup}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10"
+                MouseLeftButtonUp="OnSpaceSwitcherPanelClick">
+          <StackPanel>
+            <ItemsControl ItemsSource="{Binding SwitcherItems}" Focusable="False">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:SpaceItemViewModel}">
+                  <Border x:Name="Card" Width="128" Height="96" Margin="4" Padding="8" CornerRadius="8" Background="Transparent"
+                          BorderThickness="2" BorderBrush="Transparent" ToolTip="{Binding ToolTip}"
+                          AutomationProperties.AutomationId="Space.SwitcherItem" AutomationProperties.Name="{Binding Name}"
+                          AutomationProperties.ItemStatus="{Binding IsSwitcherSelected}"
+                          MouseLeftButtonUp="OnSpaceSwitcherItemClick">
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="26" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                      <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Border>
+                  <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsSwitcherSelected}" Value="True">
+                      <Setter TargetName="Card" Property="Background" Value="{DynamicResource Brush.Selected}" />
+                      <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                    </DataTrigger>
+                  </DataTemplate.Triggers>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{l:T 'Alt를 누른 채 S로 넘기고, 놓으면 전환 · Esc 취소'}" Margin="0,8,0,0" HorizontalAlignment="Center"
+                       FontSize="{StaticResource FontSize.Small}" Foreground="{DynamicResource Brush.TextSecondary}" />
+          </StackPanel>
+        </Border>
       </Border>
     </Grid>
   </Border>

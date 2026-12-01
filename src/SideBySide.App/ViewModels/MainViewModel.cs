@@ -211,28 +211,26 @@ public sealed partial class MainViewModel : ObservableObject
         if (args.Count >= 2)
         {
             var (a, b) = (TabViewModel.NormalizePath(args[0]), TabViewModel.NormalizePath(args[1]));
+            // 외부에서 연 비교는 지금 Space를 덮어쓰지 않고, 같은 쌍의 비교 Space(없으면 새로 만든 것)에서 연다
             if (File.Exists(a) && File.Exists(b))
             {
                 // 파일 두 개: 각 파일의 폴더를 좌우에 열고 파일 비교 화면
-                Left.ActiveTab.ApplyNavigation(NavKind.Open, TabViewModel.ParentOf(a));
-                Right.ActiveTab.ApplyNavigation(NavKind.Open, TabViewModel.ParentOf(b));
-                StartCompare();
+                if (!PrepareSpaceForCompare(TabViewModel.ParentOf(a), TabViewModel.ParentOf(b))) StartCompare();
                 await OpenFileDiffAsync(a, b);
                 return;
             }
 
             if (Directory.Exists(a) && Directory.Exists(b))
             {
-                Left.ActiveTab.ApplyNavigation(NavKind.Open, a);
-                Right.ActiveTab.ApplyNavigation(NavKind.Open, b);
-                StartCompare();
+                if (!PrepareSpaceForCompare(a, b)) StartCompare();
                 return;
             }
         }
 
         if (args.Count == 1)
         {
-            IsDualPane = false; // 비교도 함께 꺼진다
+            // 두 창·비교 Space를 덮어쓰지 않도록 한 창 Space에서 연다
+            PrepareSpaceForSingleOpen();
             await Left.ActiveTab.NavigateAsync(args[0]);
             return;
         }
@@ -496,8 +494,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         // Space
         c.Register(CommandIds.NewSpace, NewSpace);
-        c.Register(CommandIds.NextSpace, () => CycleSpace(1), () => Spaces.Count > 1);
-        c.Register(CommandIds.PrevSpace, () => CycleSpace(-1), () => Spaces.Count > 1);
+        c.Register(CommandIds.NextSpace, () => StepSpace(1), () => Spaces.Count > 1);
+        c.Register(CommandIds.PrevSpace, () => StepSpace(-1), () => Spaces.Count > 1);
         for (var n = 1; n <= CommandIds.SpaceSlots; n++)
         {
             var index = n - 1;
