@@ -67,6 +67,9 @@ public partial class MainWindow : Window
         viewModel.ContextMenuRequested += (_, pane) => PaneView(pane).ShowContextMenuForSelection();
         viewModel.OpenShortcutChanged += (_, _) => RegisterOpenShortcut();
         PreviewMouseDown += OnPreviewMouseDown;
+        PreviewKeyDown += OnSwitcherPreviewKeyDown;
+        PreviewKeyUp += OnSwitcherPreviewKeyUp;
+        Deactivated += (_, _) => ViewModel.CloseSpaceSwitcher(); // 다른 창으로 가면 Alt를 놓는 순간을 받을 수 없다
 
         LeftPane.VerticalScrolled += (_, offset) => SyncScroll(RightPane, offset);
         RightPane.VerticalScrolled += (_, offset) => SyncScroll(LeftPane, offset);
@@ -114,6 +117,13 @@ public partial class MainWindow : Window
                 break;
             case nameof(MainViewModel.IsDiffOpen):
                 if (ViewModel.IsDiffOpen) Dispatcher.BeginInvoke(DiffView.FocusContent);
+                break;
+            case nameof(MainViewModel.ActiveSpace):
+                // 칩이 많아 가려져 있으면 활성 Space 칩이 보이게 스크롤
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (SpaceStrip.ItemContainerGenerator.ContainerFromItem(ViewModel.ActiveSpace) is FrameworkElement chip) chip.BringIntoView();
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
                 break;
         }
     }
@@ -361,6 +371,227 @@ public partial class MainWindow : Window
 
         menu.IsOpen = true;
     }
+
+    // ── Space 전환 목록 (Alt+S) ─────────────────────────────────────
+
+    /// <summary>목록이 열려 있는 동안 키: S/→/Tab 다음, Shift+S/←/Shift+Tab 이전, Enter 확정, Esc 취소. 나머지 키는 막는다 (Alt+Tab처럼).</summary>
+    private void OnSwitcherPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var vm = ViewModel;
+        if (!vm.IsSwitcherOpen) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var shift = (vm.HeldModifiers() & ModifierKeys.Shift) != 0;
+        switch (key)
+        {
+            case Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin:
+                return; // 수정 키 자체는 그대로
+            case Key.S or Key.Tab:
+                vm.MoveSpaceSwitcher(shift ? -1 : 1);
+                break;
+            case Key.Right or Key.Down:
+                vm.MoveSpaceSwitcher(1);
+                break;
+            case Key.Left or Key.Up:
+                vm.MoveSpaceSwitcher(-1);
+                break;
+            case Key.Enter:
+                vm.CommitSpaceSwitcher();
+                break;
+            case Key.Escape:
+                vm.CloseSpaceSwitcher();
+                break;
+        }
+
+        e.Handled = true;
+    }
+
+    /// <summary>목록을 연 수정 키(Alt 등)를 모두 놓으면 고른 Space로 전환.</summary>
+    private void OnSwitcherPreviewKeyUp(object sender, KeyEventArgs e)
+    {
+        var vm = ViewModel;
+        if (!vm.IsSwitcherOpen) return;
+        if ((vm.HeldModifiers() & (ModifierKeys.Alt | ModifierKeys.Control | ModifierKeys.Windows)) != ModifierKeys.None) return;
+        vm.CommitSpaceSwitcher();
+        e.Handled = true;
+    }
+
+    private void OnSpaceSwitcherItemClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SpaceItemViewModel space }) ViewModel.CommitSpaceSwitcher(space);
+        e.Handled = true;
+    }
+
+    private void OnSpaceSwitcherPanelClick(object sender, MouseButtonEventArgs e) => e.Handled = true; // 목록 안 빈 곳은 닫지 않음
+
+    private void OnSpaceSwitcherBackdropClick(object sender, MouseButtonEventArgs e)
+    {
+        ViewModel.CloseSpaceSwitcher();
+        e.Handled = true;
+    }
+
+    // ── Space 칩 ────────────────────────────────────────────────────
+
+    private void OnSpaceStripWheel(object sender, MouseWheelEventArgs e)
+    {
+        SpaceScroller.ScrollToHorizontalOffset(SpaceScroller.HorizontalOffset - e.Delta / 2.0);
+        e.Handled = true;
+    }
+
+    /// <summary>모든 Space 목록 (칩이 가려졌을 때도 고를 수 있게) + 새로 만들기·관리.</summary>
+    private void OnSpaceMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = SpaceMenuButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var index = 0;
+        foreach (var space in ViewModel.Spaces)
+        {
+            index++;
+            var item = new MenuItem
+            {
+                Header = space.Name,
+                IsChecked = space.IsActive,
+                InputGestureText = index <= CommandIds.SpaceSlots ? CommandRegistry.Get(CommandIds.SwitchSpace(index)).Gesture : string.Empty,
+                Icon = GlyphIcon(space.Glyph),
+                ToolTip = space.ToolTip,
+            };
+            var target = space;
+            item.Click += (_, _) => ViewModel.SwitchSpace(target);
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItemFor(CommandIds.NewSpace, "\uE710"));
+        menu.Items.Add(MenuItemFor(CommandIds.RenameSpace, "\uE8AC"));
+        menu.Items.Add(MenuItemFor(CommandIds.DuplicateSpace, "\uE8C8"));
+        menu.Items.Add(MenuItemFor(CommandIds.DeleteSpace, "\uE74D"));
+        menu.IsOpen = true;
+    }
+
+    /// <summary>칩 우클릭: 그 Space의 이름·아이콘·순서·삭제.</summary>
+    private void OnSpaceChipRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SpaceItemViewModel space } chip) return;
+        e.Handled = true;
+        ShowSpaceMenu(chip, space);
+    }
+
+    /// <summary>칩 키보드: 메뉴 키·Shift+F10 = 메뉴, F2 = 이름 바꾸기, Delete = 삭제, Alt+Shift+←/→ = 순서 이동.</summary>
+    private void OnSpaceChipKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SpaceItemViewModel space } chip) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var modifiers = Keyboard.Modifiers;
+        if (key == Key.Apps || (key == Key.F10 && modifiers == ModifierKeys.Shift))
+        {
+            ShowSpaceMenu(chip, space);
+        }
+        else if (key == Key.F2 && modifiers == ModifierKeys.None)
+        {
+            ViewModel.RenameSpace(space);
+        }
+        else if (key == Key.Delete && modifiers == ModifierKeys.None)
+        {
+            ViewModel.DeleteSpace(space);
+        }
+        else if (key is Key.Left or Key.Right && modifiers == (ModifierKeys.Alt | ModifierKeys.Shift))
+        {
+            ViewModel.MoveSpace(space, key == Key.Left ? -1 : 1);
+            FocusSpaceChip(space);
+        }
+        else
+        {
+            return;
+        }
+
+        e.Handled = true;
+    }
+
+    private void FocusSpaceChip(SpaceItemViewModel space)
+        => Dispatcher.BeginInvoke(() =>
+        {
+            if (SpaceStrip.ItemContainerGenerator.ContainerFromItem(space) is DependencyObject container
+                && VisualTree.FindDescendant<Button>(container) is { } button)
+                button.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+
+    // 칩 끌어 놓기로 순서 바꾸기 (누른 칩에서 시작한 끌기만)
+    private (FrameworkElement Chip, Point Start)? _chipDrag;
+
+    private void OnSpaceChipMouseDown(object sender, MouseButtonEventArgs e)
+        => _chipDrag = sender is FrameworkElement chip ? (chip, e.GetPosition(this)) : null;
+
+    private void OnSpaceChipMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _chipDrag = null; // 버튼을 뗐으면 끌기 시작점을 버린다
+            return;
+        }
+
+        if (_chipDrag is not ({ } pressed, var start) || !ReferenceEquals(pressed, sender)
+            || sender is not FrameworkElement { DataContext: SpaceItemViewModel space } chip) return;
+        var delta = e.GetPosition(this) - start;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        _chipDrag = null;
+        chip.ReleaseMouseCapture(); // 버튼이 눌린 상태로 남아 놓은 뒤 클릭되지 않도록
+        DragDrop.DoDragDrop(chip, new DataObject(typeof(SpaceItemViewModel), space), DragDropEffects.Move);
+    }
+
+    private void OnSpaceChipDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(typeof(SpaceItemViewModel)) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnSpaceChipDrop(object sender, DragEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SpaceItemViewModel target }
+            || e.Data.GetData(typeof(SpaceItemViewModel)) is not SpaceItemViewModel dragged) return;
+        e.Handled = true;
+        ViewModel.MoveSpaceTo(dragged, ViewModel.Spaces.IndexOf(target));
+    }
+
+    private void ShowSpaceMenu(FrameworkElement chip, SpaceItemViewModel space)
+    {
+        var vm = ViewModel;
+        var menu = new ContextMenu { PlacementTarget = chip, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+
+        menu.Items.Add(SpaceAction(L.T("이름 바꾸기…"), "\uE8AC", () => vm.RenameSpace(space)));
+
+        var icons = new MenuItem { Header = L.T("아이콘"), Icon = GlyphIcon(space.Glyph) };
+        var byLayout = new MenuItem { Header = L.T("구성에 맞는 기본 아이콘"), IsChecked = space.Model.Icon.Length == 0 };
+        byLayout.Click += (_, _) => vm.SetSpaceIcon(space, string.Empty);
+        icons.Items.Add(byLayout);
+        icons.Items.Add(new Separator());
+        foreach (var glyph in SpaceItemViewModel.IconChoices)
+        {
+            var choice = new MenuItem
+            {
+                Header = new TextBlock { Text = glyph, Style = (Style)FindResource("Glyph"), FontSize = 14 },
+                IsChecked = space.Model.Icon == glyph,
+            };
+            choice.Click += (_, _) => vm.SetSpaceIcon(space, glyph);
+            icons.Items.Add(choice);
+        }
+
+        menu.Items.Add(icons);
+        menu.Items.Add(SpaceAction(L.T("복제"), "\uE8C8", () => vm.DuplicateSpace(space)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(SpaceAction(L.T("왼쪽으로 이동"), "\uE76B", () => vm.MoveSpace(space, -1), vm.CanMoveSpace(space, -1)));
+        menu.Items.Add(SpaceAction(L.T("오른쪽으로 이동"), "\uE76C", () => vm.MoveSpace(space, 1), vm.CanMoveSpace(space, 1)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(SpaceAction(L.T("삭제"), "\uE74D", () => vm.DeleteSpace(space), vm.Spaces.Count > 1));
+        menu.IsOpen = true;
+    }
+
+    private MenuItem SpaceAction(string header, string glyph, Action run, bool enabled = true)
+    {
+        var item = new MenuItem { Header = header, Icon = GlyphIcon(glyph), IsEnabled = enabled };
+        item.Click += (_, _) => run();
+        return item;
+    }
+
+    private TextBlock GlyphIcon(string glyph) => new() { Text = glyph, Style = (Style)FindResource("Glyph") };
 
     private MenuItem MenuItemFor(string id, string glyph)
     {

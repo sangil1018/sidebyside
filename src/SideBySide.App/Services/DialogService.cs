@@ -3,7 +3,6 @@ using SideBySide.App.Dialogs;
 using SideBySide.Core.FileSystem;
 using SideBySide.Core.Filtering;
 using SideBySide.Core.Rename;
-using SideBySide.Core.Sessions;
 
 namespace SideBySide.App.Services;
 
@@ -47,12 +46,6 @@ public sealed class DialogService(ThemeManager theme) : IDialogService
     {
         var dialog = Prepare(new BatchRenameDialog(paths));
         return dialog.ShowDialog() == true ? dialog.Applied : null;
-    }
-
-    public CompareSession? PickSession(IList<CompareSession> sessions)
-    {
-        var dialog = Prepare(new SessionDialog(sessions));
-        return dialog.ShowDialog() == true ? dialog.Selected : null;
     }
 
     public AppPreferences? EditPreferences(AppPreferences current)

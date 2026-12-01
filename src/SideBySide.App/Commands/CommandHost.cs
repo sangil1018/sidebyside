@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using SideBySide.Core.Localization;
@@ -59,7 +61,8 @@ public sealed class CommandHost
             if (def.Scope != scope || def.Key == Key.None || !_commands.ContainsKey(def.Id)) continue;
             try
             {
-                var binding = new KeyBinding(this[def.Id], def.Key, def.Modifiers);
+                var command = IsAltGrChord(def.Modifiers) ? new TextInputGuard(this[def.Id]) : this[def.Id];
+                var binding = new KeyBinding(command, def.Key, def.Modifiers);
                 element.InputBindings.Add(binding);
                 bindings.Add(binding);
             }
@@ -68,5 +71,36 @@ public sealed class CommandHost
                 // 사용할 수 없는 조합은 건너뛴다
             }
         }
+    }
+
+    /// <summary>Ctrl+Alt(Shift 포함 가능) 조합: AltGr가 Ctrl+Alt로 들어오는 자판(독일어 등)에서 글자 입력과 겹친다.</summary>
+    internal static bool IsAltGrChord(ModifierKeys modifiers)
+        => modifiers.HasFlag(ModifierKeys.Control) && modifiers.HasFlag(ModifierKeys.Alt) && !modifiers.HasFlag(ModifierKeys.Windows);
+
+    /// <summary>키보드 포커스가 글자를 입력받는 곳(입력란·암호란·편집 가능한 콤보)인지.</summary>
+    internal static bool IsTextInput(object? focused) => focused switch
+    {
+        TextBoxBase or PasswordBox => true,
+        ComboBox { IsEditable: true } => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// 입력란에 포커스가 있으면 실행하지 않는(= 키를 처리하지 않는) 단축키 명령.
+    /// 실행할 수 없는 단축키는 키 입력을 가로채지 않으므로 AltGr+7 같은 글자가 그대로 입력된다.
+    /// </summary>
+    internal sealed class TextInputGuard(ICommand inner) : ICommand
+    {
+        public ICommand Inner { get; } = inner;
+
+        public event EventHandler? CanExecuteChanged
+        {
+            add => Inner.CanExecuteChanged += value;
+            remove => Inner.CanExecuteChanged -= value;
+        }
+
+        public bool CanExecute(object? parameter) => !IsTextInput(Keyboard.FocusedElement) && Inner.CanExecute(parameter);
+
+        public void Execute(object? parameter) => Inner.Execute(parameter);
     }
 }

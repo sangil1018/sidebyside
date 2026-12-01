@@ -42,6 +42,21 @@ SideBySide.App  (WPF, MVVM)        ──▶  SideBySide.Shell (Win32/COM)  ─�
 - `FolderComparer.ResolveDirectoriesAsync` — 하위 폴더 상태를 병렬 재귀 계산, 행마다 콜백 → UI 갱신. 결과는 캐시
 - 좌우 목록은 같은 인덱스에 같은 이름이 오도록 빈 행(`FileItemViewModel.Placeholder`)을 채워 정렬. 선택·스크롤은 인덱스로 동기화
 
+### Space (작업 공간)
+- 모델은 `Core/Spaces/Space.cs`: 창 구성(`SpaceLayout` 한 창/두 창/비교) + 좌/우 `PaneState` + 필터·비교·파일 비교 옵션 + '차이만'. 목록은 `AppSettings.Spaces`, 활성은 `ActiveSpaceId`
+- `AppSettings`의 `DualPane`·`CompareMode`·`Left`·`Right`·`Filter`·`Compare`·`Diff`·`ShowDifferencesOnly`는 **활성 Space의 현재 상태**다. 시작할 때 `SpaceSettings.EnsureActive`(없으면 이 값들로 "기본" Space 생성) → `CopyToCurrent`로 채우고, 기존 뷰모델은 지금처럼 이 값을 읽고 쓴다
+- 전환(`MainViewModel.Spaces.cs` `SwitchSpace`): 파일 비교 닫기 확인 → `CaptureActiveSpace`(현재 상태를 활성 Space에 기록) → `ApplySpace`(비교 종료, `PaneViewModel.ReplaceTabs`로 탭 교체, 옵션·필터·창 구성 적용, 비교 Space면 `Compare.Enter`) → 설정 파일 즉시 저장
+- 떠난 Space의 `TabViewModel`은 실행 중 `_parked`에 보관해 돌아오면 기록·정렬·선택이 그대로다. 파일에는 경로·활성 인덱스만 남는다
+- Space 적용 중(`_applyingSpace`)에는 `OnIsDualPaneChanged`/`OnIsCompareModeChanged`가 비교 시작·창 읽기를 하지 않는다 (전환이 한 번에 처리)
+- v2 설정의 `Sessions`는 `JsonSettingsStore.MigrateSessionsToSpaces`가 비교 Space로 바꾼다
+- 시작할 때 `SpaceSettings.Normalize`가 깨진 항목(null, 빠진 값, 비었거나 겹치는 Id)을 고친다. Id는 위치로 정해 같은 파일이면 늘 같다 ("기본"은 `Space.DefaultId`, 변환된 세션은 `session-n`)
+- 창이 여러 개면 같은 settings.json을 쓴다. `SaveState`가 저장 직전 `MergeSpacesFromDisk` → `SpaceSettings.Merge`(마지막으로 파일과 맞춘 내용 `_spaceBaseline` 기준 3방향 병합)로 다른 창의 추가·삭제·수정을 합친다. 활성 Space와 이 창에서 바꾼 Space는 이 창 내용이 이긴다
+- 보관 탭은 `TabViewModel.Suspend`로 폴더 감시·필터 갱신을 멈추고, 돌아올 때 `Resume`이 다시 읽는다. 보관은 최근 `MaxParkedSpaces`(3)개 Space까지이고 넘치면 가장 오래된 Space의 탭을 해제한다 (돌아오면 저장된 경로로 다시 만든다)
+- 명령줄 인수(`InitializeAsync`): 폴더 하나는 `PrepareSpaceForSingleOpen`(한 창 Space로 전환, 없으면 "탐색" 생성), 두 폴더·파일은 `PrepareSpaceForCompare`(같은 쌍의 비교 Space 재사용, 없으면 생성)로 열어 지금 Space를 덮어쓰지 않는다
+- Space 전환 목록(Alt+S, `StepSpace`): Alt 등 수정 키를 누른 채 실행하면 최근 순서(`_spaceMru`) 목록 `SwitcherItems`를 열고, 다시 누르면 선택을 옮긴다. `MainWindow`의 `PreviewKeyUp`이 수정 키가 모두 놓인 것을 보고 `CommitSpaceSwitcher`, Esc·창 비활성은 `CloseSpaceSwitcher`. 수정 키 없이 실행(메뉴 등)하면 목록 없이 바로 최근 Space로 간다
+- 번호 전환 `SwitchSpace1..9`는 환경설정에 대표 한 줄(`CommandIds.SwitchSpaceGroup`)만 보이고, `CommandRegistry.Compose`가 그 줄의 수정 키를 숫자 모두에 적용한다
+- Ctrl+Alt 단축키(Space 전환 등)는 `CommandHost.TextInputGuard`로 감싸 입력란에 포커스가 있으면 실행하지 않는다 (AltGr = Ctrl+Alt 자판에서 `{` `[` 등 입력 보호)
+
 ### 파일 작업 / 진행률
 - `Core/FileSystem/FileTransfer` — 복사·이동 엔진. 사전 스캔(전체 바이트) → 진행률·속도·남은 시간 보고, 작은 파일은 `File.Copy`, 큰 파일은 1MB 버퍼 스트림, 시각·속성 보존, 같은 볼륨 이동은 즉시, 폴더 병합, 충돌 콜백, 항목별 오류 수집, 취소 시 부분 파일 삭제
 - `Services/FileTransferService` — 엔진을 스레드 풀에서 실행, 충돌 질문은 UI 스레드 대화상자로 마샬링, `Operations` 컬렉션(`OperationViewModel`)으로 하단 작업 줄에 노출. 휴지통 삭제 같은 셸 작업은 `RunIndeterminateAsync`

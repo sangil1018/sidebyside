@@ -48,6 +48,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     private List<FileItemViewModel>? _drives;
     private CancellationTokenSource? _loadCts;
     private FileSystemWatcher? _watcher;
+    private bool _suspended;
     private IReadOnlyList<FileItemViewModel> _selected = [];
     private int _buildVersion;
     private readonly DispatcherTimer _searchTimer;
@@ -600,7 +601,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     {
         _watcher?.Dispose();
         _watcher = null;
-        if (IsThisPc || !Directory.Exists(Path)) return;
+        if (_suspended || IsThisPc || !Directory.Exists(Path)) return;
 
         try
         {
@@ -636,6 +637,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     private void OnRefreshTimer(object? sender, EventArgs e)
     {
         _refreshTimer.Stop();
+        if (_suspended) return;
 
         // 이름 편집 중에 목록을 다시 만들면 입력란이 사라지므로 편집이 끝날 때까지 미룬다
         if (Items.Any(i => i.IsEditing))
@@ -659,8 +661,42 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         foreach (var vm in Items) vm.IsCut = _ctx.CutPaths.Contains(vm.FullPath);
     }
 
+    /// <summary>다른 Space로 떠나 보관 중인지 (폴더 감시·필터 갱신을 멈춘 상태).</summary>
+    public bool IsSuspended => _suspended;
+
+    /// <summary>해제되었는지 (테스트·진단용).</summary>
+    public bool IsDisposed { get; private set; }
+
+    /// <summary>
+    /// 보관: 화면에 없는 동안 폴더 감시·필터 갱신·진행 중인 읽기를 멈춰 자원을 쓰지 않는다.
+    /// 목록·탐색 기록·정렬·선택은 그대로 둔다.
+    /// </summary>
+    public void Suspend()
+    {
+        if (_suspended) return;
+        _suspended = true;
+        _loadCts?.Cancel();
+        _watcher?.Dispose();
+        _watcher = null;
+        _refreshTimer.Stop();
+        _searchTimer.Stop();
+        _ctx.FilterChanged -= OnFilterChanged;
+    }
+
+    /// <summary>다시 화면에 나올 때: 감시를 켜고, <paramref name="refresh"/>면 떠나 있던 동안의 변경(파일·필터)을 반영해 다시 읽는다.</summary>
+    public void Resume(bool refresh)
+    {
+        if (!_suspended) return;
+        _suspended = false;
+        _ctx.FilterChanged += OnFilterChanged;
+        if (!HasLoaded) return; // 아직 읽지 않은 탭은 활성화될 때 읽는다
+        SetupWatcher();
+        if (refresh) _ = RefreshAsync();
+    }
+
     public void Dispose()
     {
+        IsDisposed = true;
         _loadCts?.Cancel();
         _watcher?.Dispose();
         _refreshTimer.Stop();

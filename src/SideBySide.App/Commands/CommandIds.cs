@@ -64,8 +64,29 @@ public static class CommandIds
     public const string PrevDifference = nameof(PrevDifference);
     public const string ToggleDifferencesOnly = nameof(ToggleDifferencesOnly);
     public const string CompareSelectedFiles = nameof(CompareSelectedFiles);
-    public const string SaveSession = nameof(SaveSession);
-    public const string OpenSession = nameof(OpenSession);
+
+    // Space
+    public const string NewSpace = nameof(NewSpace);
+    public const string NextSpace = nameof(NextSpace);
+    public const string PrevSpace = nameof(PrevSpace);
+    public const string RenameSpace = nameof(RenameSpace);
+    public const string DuplicateSpace = nameof(DuplicateSpace);
+    public const string DeleteSpace = nameof(DeleteSpace);
+
+    /// <summary>번호로 바로 가는 Space 명령 수 (Ctrl+Alt+1..9).</summary>
+    public const int SpaceSlots = 9;
+
+    /// <summary>n번째(1부터) Space로 전환하는 명령 ID.</summary>
+    public static string SwitchSpace(int n) => "SwitchSpace" + n;
+
+    /// <summary>
+    /// 번호 전환 명령 묶음의 대표 (환경설정에는 이 한 줄만 "Space 1~9로 전환"으로 보이고,
+    /// 여기에 정한 수정 키가 1~9 모두에 적용된다).
+    /// </summary>
+    public static string SwitchSpaceGroup => SwitchSpace(1);
+
+    public static bool IsSwitchSpace(string id)
+        => id.StartsWith("SwitchSpace", StringComparison.Ordinal) && int.TryParse(id.AsSpan("SwitchSpace".Length), out var n) && n is >= 1 and <= SpaceSlots;
 
     // 파일 비교 화면
     public const string DiffNext = nameof(DiffNext);

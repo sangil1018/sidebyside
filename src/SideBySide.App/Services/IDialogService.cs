@@ -1,7 +1,6 @@
 using SideBySide.Core.FileSystem;
 using SideBySide.Core.Filtering;
 using SideBySide.Core.Rename;
-using SideBySide.Core.Sessions;
 
 namespace SideBySide.App.Services;
 
@@ -25,9 +24,6 @@ public interface IDialogService
 
     /// <summary>다중 이름 바꾸기. 적용한 항목 목록(실행 취소용), 취소했으면 null.</summary>
     IReadOnlyList<RenamePreview>? BatchRename(IReadOnlyList<string> paths);
-
-    /// <summary>세션 선택. 목록은 대화상자 안에서 삭제될 수 있다.</summary>
-    CompareSession? PickSession(IList<CompareSession> sessions);
 
     /// <summary>환경설정. 확인하면 새 값, 취소하면 null.</summary>
     AppPreferences? EditPreferences(AppPreferences current);

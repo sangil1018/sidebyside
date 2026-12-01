@@ -132,6 +132,32 @@ public sealed partial class PaneViewModel : ObservableObject
         ActiveTab = Tabs.IndexOf(ActiveTab),
     };
 
+    /// <summary>저장된 탭 목록으로 새 탭들을 만든다 (아직 이 창에 붙이지 않고, 읽지도 않는다).</summary>
+    public List<TabViewModel> CreateTabs(PaneState state)
+    {
+        var paths = state.Tabs.Count > 0 ? state.Tabs : [TabViewModel.ThisPc];
+        return paths.Select(path => new TabViewModel(_ctx, path ?? TabViewModel.ThisPc)).ToList();
+    }
+
+    /// <summary>
+    /// 탭 목록을 통째로 바꾸고 이전 탭 목록과 활성 인덱스를 돌려준다 (Space 전환).
+    /// 이전 탭은 버리지 않고 호출자가 보관하므로 다시 돌아오면 기록·정렬·선택이 그대로다.
+    /// </summary>
+    public (List<TabViewModel> Tabs, int Active) ReplaceTabs(IReadOnlyList<TabViewModel> tabs, int active)
+    {
+        var old = (Tabs.ToList(), Tabs.IndexOf(ActiveTab));
+        foreach (var tab in old.Item1) Detach(tab);
+        Tabs.Clear();
+        foreach (var tab in tabs)
+        {
+            Attach(tab);
+            Tabs.Add(tab);
+        }
+
+        ActiveTab = tabs[Math.Clamp(active, 0, tabs.Count - 1)];
+        return old;
+    }
+
     /// <summary>활성 탭만 읽는다. 나머지 탭은 처음 활성화될 때 읽어 시작 속도를 높인다.</summary>
     public Task LoadActiveAsync() => ActiveTab.LoadAsync();
 

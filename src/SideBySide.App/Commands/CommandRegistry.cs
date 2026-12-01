@@ -23,7 +23,8 @@ public sealed record CommandDefinition(
     ModifierKeys Modifiers,
     CommandScope Scope,
     string? GestureText = null,
-    bool IsAlternate = false)
+    bool IsAlternate = false,
+    bool HiddenInSettings = false)
 {
     public string Gesture => GestureText ?? FormatGesture(Key, Modifiers);
 
@@ -78,6 +79,8 @@ public static class CommandRegistry
     private const ModifierKeys Shift = ModifierKeys.Shift;
     private const ModifierKeys Alt = ModifierKeys.Alt;
     private const ModifierKeys CtrlShift = ModifierKeys.Control | ModifierKeys.Shift;
+    private const ModifierKeys CtrlAlt = ModifierKeys.Control | ModifierKeys.Alt;
+    private const ModifierKeys AltShift = ModifierKeys.Alt | ModifierKeys.Shift;
 
     /// <summary>기본 단축키 표. 사용자가 바꾼 값은 <see cref="ApplyOverrides"/>로 덮어쓴 <see cref="All"/>에 반영된다.</summary>
     public static IReadOnlyList<CommandDefinition> Defaults { get; } =
@@ -148,8 +151,19 @@ public static class CommandRegistry
         new(CommandIds.PrevDifference, L.T("이전 차이"), Key.F7, Shift, CommandScope.Global),
         new(CommandIds.ToggleDifferencesOnly, L.T("차이만 보기"), Key.I, Ctrl, CommandScope.Global),
         new(CommandIds.CompareSelectedFiles, L.T("선택한 파일 비교"), Key.D, CtrlShift, CommandScope.Global),
-        new(CommandIds.SaveSession, L.T("비교 세션 저장"), Key.S, CtrlShift, CommandScope.Global),
-        new(CommandIds.OpenSession, L.T("비교 세션 열기"), Key.O, Ctrl, CommandScope.Global),
+
+        // Space
+        new(CommandIds.NewSpace, L.T("새 Space"), Key.N, CtrlAlt, CommandScope.Global),
+        // ego 브라우저와 같은 Space 전환: Alt를 누른 채 S로 최근 순서 목록을 넘기고, Alt를 놓으면 전환 (Windows Alt+Tab 방식)
+        new(CommandIds.NextSpace, L.T("Space 전환"), Key.S, Alt, CommandScope.Global),
+        new(CommandIds.PrevSpace, L.T("Space 전환 (거꾸로)"), Key.S, AltShift, CommandScope.Global),
+        // 번호 전환은 환경설정에 한 줄("Space 1~9로 전환")만 보이고, 그 줄의 수정 키가 1~9 모두에 적용된다 (Compose 참고)
+        new(CommandIds.SwitchSpaceGroup, L.T("Space 1~9로 전환"), Key.D1, CtrlAlt, CommandScope.Global),
+        .. Enumerable.Range(2, CommandIds.SpaceSlots - 1).Select(n => new CommandDefinition(
+            CommandIds.SwitchSpace(n), L.F("Space {0}(으)로 전환", n), Key.D0 + n, CtrlAlt, CommandScope.Global, HiddenInSettings: true)),
+        new(CommandIds.RenameSpace, L.T("Space 이름 바꾸기"), Key.None, None, CommandScope.Global),
+        new(CommandIds.DuplicateSpace, L.T("Space 복제"), Key.None, None, CommandScope.Global),
+        new(CommandIds.DeleteSpace, L.T("Space 삭제"), Key.None, None, CommandScope.Global),
 
         // 파일 비교 화면
         new(CommandIds.DiffNext, L.T("다음 차이"), Key.F7, None, CommandScope.Diff),
@@ -191,8 +205,28 @@ public static class CommandRegistry
     public static List<CommandDefinition> Compose(IReadOnlyDictionary<string, string> overrides)
     {
         var result = new List<CommandDefinition>();
+        var groupKey = Key.None;
+        var groupModifiers = ModifierKeys.None;
+        var hasGroup = overrides.TryGetValue(CommandIds.SwitchSpaceGroup, out var groupText)
+                       && GestureCodec.TryParse(groupText, out groupKey, out groupModifiers);
         foreach (var def in Defaults)
         {
+            if (CommandIds.IsSwitchSpace(def.Id))
+            {
+                // 번호 전환: 대표 줄에 정한 수정 키를 숫자마다 쓴다 (단축키 없음이면 모두 없음). 숫자별 개별 지정은 쓰지 않는다
+                if (!hasGroup)
+                {
+                    result.Add(def);
+                }
+                else
+                {
+                    var none = groupKey == Key.None;
+                    result.Add(def with { Key = none ? Key.None : def.Key, Modifiers = none ? ModifierKeys.None : groupModifiers, GestureText = null });
+                }
+
+                continue;
+            }
+
             if (def.IsFixed || !overrides.TryGetValue(def.Id, out var text) || !GestureCodec.TryParse(text, out var key, out var modifiers))
             {
                 result.Add(def);
@@ -205,6 +239,12 @@ public static class CommandRegistry
 
         return result;
     }
+
+    /// <summary>환경설정에 보일 단축키 표기. 번호 전환 대표 줄은 "Ctrl+Alt+1~9"처럼 묶어 보인다.</summary>
+    public static string DisplayGesture(CommandDefinition def)
+        => def.Id == CommandIds.SwitchSpaceGroup && def.Key != Key.None
+            ? CommandDefinition.FormatGesture(def.Key, def.Modifiers) + "~" + CommandIds.SpaceSlots
+            : def.Gesture;
 
     /// <summary>두 범위의 단축키가 서로 가리는지 (같은 범위이거나 한쪽이 창 전체).</summary>
     public static bool ScopesOverlap(CommandScope a, CommandScope b) => a == b || a == CommandScope.Global || b == CommandScope.Global;

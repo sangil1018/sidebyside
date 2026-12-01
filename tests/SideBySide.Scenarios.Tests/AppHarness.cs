@@ -11,7 +11,6 @@ using SideBySide.Core.FileSystem;
 using SideBySide.Core.Filtering;
 using SideBySide.Core.Localization;
 using SideBySide.Core.Rename;
-using SideBySide.Core.Sessions;
 using SideBySide.Core.Settings;
 using Xunit.Sdk;
 
@@ -106,15 +105,20 @@ internal sealed class FakeDialogs : IDialogService
         return ConfirmAnswer;
     }
 
-    public string? Prompt(string title, string label, string initialValue) => null;
+    /// <summary>이름 입력 등에 돌려줄 답. null이면 취소.</summary>
+    public string? PromptAnswer { get; set; }
+
+    public string? Prompt(string title, string label, string initialValue)
+    {
+        Asked.Add(title + ": " + label);
+        return PromptAnswer;
+    }
 
     public (ConflictChoice Choice, bool ApplyToAll) ResolveConflict(TransferConflict conflict) => (ConflictAnswer, true);
 
     public FilterSettings? EditFilter(FilterSettings current, IList<FilterSettings> presets) => null;
 
     public IReadOnlyList<RenamePreview>? BatchRename(IReadOnlyList<string> paths) => null;
-
-    public CompareSession? PickSession(IList<CompareSession> sessions) => null;
 
     public AppPreferences? EditPreferences(AppPreferences current) => null;
 }
