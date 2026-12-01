@@ -115,6 +115,13 @@ public partial class MainWindow : Window
             case nameof(MainViewModel.IsDiffOpen):
                 if (ViewModel.IsDiffOpen) Dispatcher.BeginInvoke(DiffView.FocusContent);
                 break;
+            case nameof(MainViewModel.ActiveSpace):
+                // 칩이 많아 가려져 있으면 활성 Space 칩이 보이게 스크롤
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (SpaceStrip.ItemContainerGenerator.ContainerFromItem(ViewModel.ActiveSpace) is FrameworkElement chip) chip.BringIntoView();
+                }, System.Windows.Threading.DispatcherPriority.Loaded);
+                break;
         }
     }
 
@@ -361,6 +368,88 @@ public partial class MainWindow : Window
 
         menu.IsOpen = true;
     }
+
+    // ── Space 칩 ────────────────────────────────────────────────────
+
+    private void OnSpaceStripWheel(object sender, MouseWheelEventArgs e)
+    {
+        SpaceScroller.ScrollToHorizontalOffset(SpaceScroller.HorizontalOffset - e.Delta / 2.0);
+        e.Handled = true;
+    }
+
+    /// <summary>모든 Space 목록 (칩이 가려졌을 때도 고를 수 있게) + 새로 만들기·관리.</summary>
+    private void OnSpaceMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = SpaceMenuButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var index = 0;
+        foreach (var space in ViewModel.Spaces)
+        {
+            index++;
+            var item = new MenuItem
+            {
+                Header = space.Name,
+                IsChecked = space.IsActive,
+                InputGestureText = index <= CommandIds.SpaceSlots ? CommandRegistry.Get(CommandIds.SwitchSpace(index)).Gesture : string.Empty,
+                Icon = GlyphIcon(space.Glyph),
+                ToolTip = space.ToolTip,
+            };
+            var target = space;
+            item.Click += (_, _) => ViewModel.SwitchSpace(target);
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItemFor(CommandIds.NewSpace, "\uE710"));
+        menu.Items.Add(MenuItemFor(CommandIds.RenameSpace, "\uE8AC"));
+        menu.Items.Add(MenuItemFor(CommandIds.DuplicateSpace, "\uE8C8"));
+        menu.Items.Add(MenuItemFor(CommandIds.DeleteSpace, "\uE74D"));
+        menu.IsOpen = true;
+    }
+
+    /// <summary>칩 우클릭: 그 Space의 이름·아이콘·순서·삭제.</summary>
+    private void OnSpaceChipRightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SpaceItemViewModel space } chip) return;
+        e.Handled = true;
+        var vm = ViewModel;
+        var menu = new ContextMenu { PlacementTarget = chip, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+
+        menu.Items.Add(SpaceAction(L.T("이름 바꾸기…"), "\uE8AC", () => vm.RenameSpace(space)));
+
+        var icons = new MenuItem { Header = L.T("아이콘"), Icon = GlyphIcon(space.Glyph) };
+        var byLayout = new MenuItem { Header = L.T("구성에 맞는 기본 아이콘"), IsChecked = space.Model.Icon.Length == 0 };
+        byLayout.Click += (_, _) => vm.SetSpaceIcon(space, string.Empty);
+        icons.Items.Add(byLayout);
+        icons.Items.Add(new Separator());
+        foreach (var glyph in SpaceItemViewModel.IconChoices)
+        {
+            var choice = new MenuItem
+            {
+                Header = new TextBlock { Text = glyph, Style = (Style)FindResource("Glyph"), FontSize = 14 },
+                IsChecked = space.Model.Icon == glyph,
+            };
+            choice.Click += (_, _) => vm.SetSpaceIcon(space, glyph);
+            icons.Items.Add(choice);
+        }
+
+        menu.Items.Add(icons);
+        menu.Items.Add(SpaceAction(L.T("복제"), "\uE8C8", () => vm.DuplicateSpace(space)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(SpaceAction(L.T("왼쪽으로 이동"), "\uE76B", () => vm.MoveSpace(space, -1), vm.CanMoveSpace(space, -1)));
+        menu.Items.Add(SpaceAction(L.T("오른쪽으로 이동"), "\uE76C", () => vm.MoveSpace(space, 1), vm.CanMoveSpace(space, 1)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(SpaceAction(L.T("삭제"), "\uE74D", () => vm.DeleteSpace(space), vm.Spaces.Count > 1));
+        menu.IsOpen = true;
+    }
+
+    private MenuItem SpaceAction(string header, string glyph, Action run, bool enabled = true)
+    {
+        var item = new MenuItem { Header = header, Icon = GlyphIcon(glyph), IsEnabled = enabled };
+        item.Click += (_, _) => run();
+        return item;
+    }
+
+    private TextBlock GlyphIcon(string glyph) => new() { Text = glyph, Style = (Style)FindResource("Glyph") };
 
     private MenuItem MenuItemFor(string id, string glyph)
     {

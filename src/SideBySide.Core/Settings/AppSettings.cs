@@ -1,7 +1,7 @@
 using SideBySide.Core.Compare;
 using SideBySide.Core.Diff;
 using SideBySide.Core.Filtering;
-using SideBySide.Core.Sessions;
+using SideBySide.Core.Spaces;
 
 namespace SideBySide.Core.Settings;
 
@@ -70,7 +70,7 @@ public sealed class PaneState
 /// </summary>
 public sealed class AppSettings
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -82,6 +82,10 @@ public sealed class AppSettings
     public OpenShortcut OpenShortcut { get; set; } = OpenShortcut.WinAltE;
 
     public WindowPlacement Window { get; set; } = new();
+
+    // ── 현재 화면 상태 ─────────────────────────────────────────────
+    // DualPane·CompareMode·Left·Right·Filter·Compare·Diff·ShowDifferencesOnly는 활성 Space의 현재 상태다.
+    // 시작·전환할 때 Space에서 채워지고(SpaceSettings.CopyToCurrent), 전환·종료할 때 활성 Space에 다시 기록된다.
 
     /// <summary>두 창으로 시작할지. 기본은 한 창 탐색기.</summary>
     public bool DualPane { get; set; }
@@ -114,7 +118,10 @@ public sealed class AppSettings
         new() { Name = "임시 파일", Exclude = "*.tmp; *.bak; ~$*; Thumbs.db; desktop.ini; .DS_Store" },
     ];
 
-    public List<CompareSession> Sessions { get; set; } = [];
+    /// <summary>작업 공간 목록 (창 구성 + 탭 + 필터·비교 조건). 비어 있으면 시작할 때 "기본" Space를 만든다.</summary>
+    public List<Space> Spaces { get; set; } = [];
+
+    public string ActiveSpaceId { get; set; } = string.Empty;
 
     public CompareOptions Compare { get; set; } = new();
 

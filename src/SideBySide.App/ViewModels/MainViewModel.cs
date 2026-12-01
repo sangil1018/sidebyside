@@ -12,7 +12,6 @@ using SideBySide.Core.Diff;
 using SideBySide.Core.Filtering;
 using SideBySide.Core.FileSystem;
 using SideBySide.Core.Rename;
-using SideBySide.Core.Sessions;
 using SideBySide.Core.Settings;
 using SideBySide.Shell.Abstractions;
 using SideBySide.Core.Localization;
@@ -32,6 +31,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IDriveService _drives;
     private readonly IFileManagerRegistration _fileManager;
     private readonly ModuleManager _modules;
+    private readonly ISettingsStore _store;
     private readonly DispatcherTimer _noticeTimer;
     private CancellationTokenSource? _freeSpaceCts;
     private string? _freeSpaceRoot;
@@ -93,9 +93,10 @@ public sealed partial class MainViewModel : ObservableObject
     private TaskbarItemProgressState _taskbarState;
 
     public MainViewModel(ExplorerContext ctx, ThemeManager theme, CommandHost commands, UndoService undo,
-        FileTransferService transfers, IDriveService drives, IFileManagerRegistration fileManager, ModuleManager modules)
+        FileTransferService transfers, IDriveService drives, IFileManagerRegistration fileManager, ModuleManager modules, ISettingsStore store)
     {
         _ctx = ctx;
+        _store = store;
         _modules = modules;
         modules.Attach(this);
         _fileManager = fileManager;
@@ -113,6 +114,7 @@ public sealed partial class MainViewModel : ObservableObject
         _noticeTimer.Stop();
         _undo.Changed += (_, _) => Commands.RaiseCanExecuteChanged();
         var s = ctx.Settings;
+        LoadActiveSpaceIntoSettings(); // 활성 Space 상태 → 현재 화면 상태 (아래 창·비교 뷰모델이 읽는다)
 
         Left = new PaneViewModel(ctx, PaneSide.Left, s.Left);
         Right = new PaneViewModel(ctx, PaneSide.Right, s.Right);
@@ -128,6 +130,7 @@ public sealed partial class MainViewModel : ObservableObject
         _viewMode = s.ViewMode;
         _activePane = Left;
         Left.IsActive = true;
+        _activeSpace = InitializeSpaces();
 
         foreach (var pane in new[] { Left, Right })
         {
@@ -264,6 +267,8 @@ public sealed partial class MainViewModel : ObservableObject
         s.ShowSidebar = ShowSidebar;
         s.ViewMode = ViewMode;
         Compare.SaveOptions();
+        CaptureActiveSpace();
+        MergeSpacesFromDisk();
     }
 
     /// <summary>창 닫기 전 확인 (파일 비교에 저장 안 된 변경이 있으면).</summary>
@@ -488,8 +493,20 @@ public sealed partial class MainViewModel : ObservableObject
         c.Register(CommandIds.PrevDifference, () => GoToDifference(forward: false), () => IsCompareMode);
         c.Register(CommandIds.ToggleDifferencesOnly, () => Compare.ShowDifferencesOnly = !Compare.ShowDifferencesOnly);
         c.Register(CommandIds.CompareSelectedFiles, CompareSelectedFiles);
-        c.Register(CommandIds.SaveSession, SaveSession);
-        c.Register(CommandIds.OpenSession, () => _ = OpenSessionAsync());
+
+        // Space
+        c.Register(CommandIds.NewSpace, NewSpace);
+        c.Register(CommandIds.NextSpace, () => CycleSpace(1), () => Spaces.Count > 1);
+        c.Register(CommandIds.PrevSpace, () => CycleSpace(-1), () => Spaces.Count > 1);
+        for (var n = 1; n <= CommandIds.SpaceSlots; n++)
+        {
+            var index = n - 1;
+            c.Register(CommandIds.SwitchSpace(n), () => SwitchSpaceAt(index), () => index < Spaces.Count);
+        }
+
+        c.Register(CommandIds.RenameSpace, () => RenameSpace(ActiveSpace));
+        c.Register(CommandIds.DuplicateSpace, () => DuplicateSpace(ActiveSpace));
+        c.Register(CommandIds.DeleteSpace, () => DeleteSpace(ActiveSpace), () => Spaces.Count > 1);
 
         // 파일 비교 화면
         c.Register(CommandIds.DiffNext, () => ActiveDiff?.Next());
@@ -556,7 +573,7 @@ public sealed partial class MainViewModel : ObservableObject
             IsCompareMode = false;
             if (ReferenceEquals(ActivePane, Right)) ActivePane = Left;
         }
-        else if (!IsCompareMode)
+        else if (!IsCompareMode && !_applyingSpace)
         {
             // 처음 열린 오른쪽 창은 아직 목록이 없으므로 불러온다
             _ = Right.LoadActiveAsync();
@@ -570,7 +587,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnIsCompareModeChanged(bool value)
     {
-        if (value)
+        if (_applyingSpace)
+        {
+            // Space 적용 중: 비교 종료·시작은 Space 전환이 직접 한다
+        }
+        else if (value)
         {
             if (!IsDualPane) IsDualPane = true;
             Compare.Enter(Left.ActiveTab, Right.ActiveTab);
@@ -805,33 +826,6 @@ public sealed partial class MainViewModel : ObservableObject
             _ctx.Dialogs.ShowError(L.T("비교할 파일을 왼쪽·오른쪽 창에서 하나씩 선택하거나, 한 창에서 두 개를 선택하세요."));
     }
 
-    private void SaveSession()
-    {
-        var left = Left.ActiveTab.Path;
-        var right = Right.ActiveTab.Path;
-        if (left.Length == 0 || right.Length == 0)
-        {
-            _ctx.Dialogs.ShowError(L.T("양쪽 창에서 비교할 폴더를 연 뒤 저장하세요."));
-            return;
-        }
-
-        var name = _ctx.Dialogs.Prompt(L.T("비교 세션 저장"), L.T("세션 이름"), $"{Path.GetFileName(left)} ↔ {Path.GetFileName(right)}");
-        if (string.IsNullOrWhiteSpace(name)) return;
-
-        var sessions = _ctx.Settings.Sessions;
-        sessions.RemoveAll(s => s.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase));
-        sessions.Insert(0, new CompareSession
-        {
-            Name = name.Trim(),
-            LeftPath = left,
-            RightPath = right,
-            Filter = _ctx.Settings.Filter,
-            Compare = Compare.Options,
-            Diff = _ctx.Settings.Diff,
-            ShowDifferencesOnly = Compare.ShowDifferencesOnly,
-        });
-    }
-
     /// <summary>
     /// 기본 파일 관리자가 켜져 있으면 등록을 갱신한다: 실행 파일 위치가 바뀌었거나,
     /// 이전 버전에서 켠 경우 새로 추가된 항목("새 창에서 열기")을 채운다. 원래 값 백업은 처음 한 번만 하므로 반복해도 안전.
@@ -954,30 +948,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private async Task OpenSessionAsync()
-    {
-        var session = _ctx.Dialogs.PickSession(_ctx.Settings.Sessions);
-        if (session is null) return;
-        if (ActiveDiff is not null)
-        {
-            if (!ActiveDiff.ConfirmClose()) return;
-            ActiveDiff = null;
-        }
-
-        _ctx.Settings.Diff = session.Diff;
-        Compare.Method = session.Compare.Method;
-        Compare.TimeToleranceSeconds = session.Compare.TimeToleranceSeconds;
-        Compare.IgnoreHourOffset = session.Compare.IgnoreHourOffset;
-        Compare.CompareSubfolders = session.Compare.CompareSubfolders;
-        Compare.ShowDifferencesOnly = session.ShowDifferencesOnly;
-        _ctx.SetFilter(session.Filter);
-
-        Left.ActiveTab.ApplyNavigation(NavKind.Open, TabViewModel.NormalizePath(session.LeftPath));
-        Right.ActiveTab.ApplyNavigation(NavKind.Open, TabViewModel.NormalizePath(session.RightPath));
-        StartCompare();
-        await Task.CompletedTask;
-    }
-
     private async Task OpenFileDiffAsync(string left, string right)
     {
         if (ActiveDiff is not null)
@@ -1002,7 +972,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (e.PropertyName != nameof(PaneViewModel.ActiveTab) || sender is not PaneViewModel pane) return;
         if (_swappingPanes) return; // 창 바꾸기 중: 양쪽이 다 바뀐 뒤 SwapPanes가 한 번에 처리한다
-        if (IsCompareMode)
+        if (IsCompareMode && !_applyingSpace) // Space 적용 중: 탭 교체 뒤 ApplySpace가 비교를 한 번에 다시 시작한다
         {
             // 비교 중 탭을 바꾸면 새 탭 기준으로 다시 비교
             Compare.Exit();

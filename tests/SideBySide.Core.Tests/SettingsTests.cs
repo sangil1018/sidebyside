@@ -1,7 +1,7 @@
 using SideBySide.Core.Compare;
 using SideBySide.Core.Filtering;
-using SideBySide.Core.Sessions;
 using SideBySide.Core.Settings;
+using SideBySide.Core.Spaces;
 
 namespace SideBySide.Core.Tests;
 
@@ -28,7 +28,8 @@ public class SettingsTests
             Compare = new CompareOptions { Method = CompareMethod.Content, TimeToleranceSeconds = 5 },
         };
         s.Left.Tabs.Add(@"C:\work");
-        s.Sessions.Add(new CompareSession { Name = "proj", LeftPath = "a", RightPath = "b" });
+        s.Spaces.Add(new Space { Name = "proj", Layout = SpaceLayout.Compare, Left = new PaneState { Tabs = ["a"] }, Right = new PaneState { Tabs = ["b"] } });
+        s.ActiveSpaceId = s.Spaces[0].Id;
         store.Save(s);
 
         var loaded = store.Load();
@@ -37,7 +38,11 @@ public class SettingsTests
         Assert.Equal(CompareMethod.Content, loaded.Compare.Method);
         Assert.Equal(5, loaded.Compare.TimeToleranceSeconds);
         Assert.Equal(@"C:\work", Assert.Single(loaded.Left.Tabs));
-        Assert.Equal("proj", Assert.Single(loaded.Sessions).Name);
+        var space = Assert.Single(loaded.Spaces);
+        Assert.Equal("proj", space.Name);
+        Assert.Equal(SpaceLayout.Compare, space.Layout);
+        Assert.Equal("b", Assert.Single(space.Right.Tabs));
+        Assert.Equal(space.Id, loaded.ActiveSpaceId);
         Assert.True(double.IsNaN(loaded.Window.Left));
     }
 
@@ -75,6 +80,69 @@ public class SettingsTests
         Assert.Equal("Default", s.AccentColor);
         Assert.Empty(s.Modules);
         Assert.Equal(AppSettings.CurrentVersion, s.Version);
+    }
+
+    [Fact]
+    public void Version2_sessions_become_spaces()
+    {
+        using var d = new TempDir();
+        var path = Path.Combine(d.Path, "settings.json");
+        File.WriteAllText(path, """
+            {
+              "Version": 2,
+              "DualPane": true,
+              "CompareMode": false,
+              "Left": { "Tabs": ["C:\\l1", "C:\\l2"], "ActiveTab": 1 },
+              "Right": { "Tabs": ["C:\\r"], "ActiveTab": 0 },
+              "Filter": { "Exclude": "*.tmp" },
+              "Sessions": [
+                {
+                  "Name": "proj",
+                  "LeftPath": "D:\\a",
+                  "RightPath": "D:\\b",
+                  "Compare": { "Method": "Content", "TimeToleranceSeconds": 3, "IgnoreHourOffset": true, "CompareSubfolders": false },
+                  "ShowDifferencesOnly": true
+                }
+              ]
+            }
+            """);
+
+        var s = new JsonSettingsStore(path).Load();
+
+        Assert.Equal(2, s.Spaces.Count);
+        var main = s.Spaces[0];
+        Assert.Equal(main.Id, s.ActiveSpaceId);
+        Assert.Equal(SpaceLayout.Dual, main.Layout);
+        Assert.Equal(new[] { @"C:\l1", @"C:\l2" }, main.Left.Tabs);
+        Assert.Equal(1, main.Left.ActiveTab);
+        Assert.Equal("*.tmp", main.Filter.Exclude);
+
+        var session = s.Spaces[1];
+        Assert.Equal("proj", session.Name);
+        Assert.Equal(SpaceLayout.Compare, session.Layout);
+        Assert.Equal(@"D:\a", Assert.Single(session.Left.Tabs));
+        Assert.Equal(@"D:\b", Assert.Single(session.Right.Tabs));
+        Assert.Equal(CompareMethod.Content, session.Compare.Method);
+        Assert.Equal(3, session.Compare.TimeToleranceSeconds);
+        Assert.True(session.ShowDifferencesOnly);
+        Assert.True(session.Filter.IsEmpty);
+        Assert.Equal(Space.DefaultId, main.Id);
+        Assert.Equal("session-1", session.Id);
+    }
+
+    [Fact]
+    public void Ensure_active_creates_default_space_from_current_state()
+    {
+        var s = new AppSettings { DualPane = true, CompareMode = true };
+        s.Left.Tabs.Add(@"C:\x");
+
+        var active = SpaceSettings.EnsureActive(s);
+
+        Assert.Same(active, Assert.Single(s.Spaces));
+        Assert.Equal(active.Id, s.ActiveSpaceId);
+        Assert.Equal(SpaceLayout.Compare, active.Layout);
+        Assert.Equal(@"C:\x", Assert.Single(active.Left.Tabs));
+        Assert.NotSame(s.Left.Tabs, active.Left.Tabs);
     }
 
     [Fact]

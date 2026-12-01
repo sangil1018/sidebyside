@@ -78,8 +78,48 @@
                         Command="{cmd:Command ToggleCompare}" ToolTip="{cmd:Tip ToggleCompare}" />
         </StackPanel>
 
+        <!-- Space: 창 구성 + 탭 + 필터·비교 조건을 묶은 작업 공간. 칩 사이 빈 곳은 창 끌기 영역으로 남긴다 -->
+        <Grid Grid.Column="2" Margin="12,0,4,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <ScrollViewer x:Name="SpaceScroller" HorizontalAlignment="Left" VerticalAlignment="Center" Focusable="False"
+                        HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                        PreviewMouseWheel="OnSpaceStripWheel" WindowChrome.IsHitTestVisibleInChrome="True">
+            <StackPanel Orientation="Horizontal">
+              <ItemsControl x:Name="SpaceStrip" ItemsSource="{Binding Spaces}" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type vm:SpaceItemViewModel}">
+                    <Button Style="{StaticResource Button.SpaceChip}" ToolTip="{Binding ToolTip}"
+                            AutomationProperties.AutomationId="Space.Item" AutomationProperties.Name="{Binding Name}"
+                            Command="{Binding DataContext.SelectSpaceCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CommandParameter="{Binding}" MouseRightButtonUp="OnSpaceChipRightClick">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="{Binding Glyph}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" MaxWidth="120" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   FontSize="{StaticResource FontSize.Small}" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Style="{StaticResource Button.SmallIcon}" Width="26" Height="26" MinHeight="26" Content="&#xE710;"
+                      AutomationProperties.AutomationId="Space.New"
+                      Command="{cmd:Command NewSpace}" ToolTip="{cmd:Tip NewSpace}" />
+            </StackPanel>
+          </ScrollViewer>
+          <Button x:Name="SpaceMenuButton" Grid.Column="1" Style="{StaticResource Button.SmallIcon}" Width="26" Height="26" MinHeight="26"
+                  Content="&#xE70D;" Click="OnSpaceMenu" ToolTip="{l:T '모든 Space'}" Margin="2,0,0,0"
+                  AutomationProperties.AutomationId="Space.Menu" WindowChrome.IsHitTestVisibleInChrome="True" />
+        </Grid>
+
         <StackPanel Grid.Column="3" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True" Margin="0,0,8,0">
-          <Button Style="{StaticResource Button.Icon}" Content="&#xE7C3;" Command="{cmd:Command OpenSession}" ToolTip="{cmd:Tip OpenSession}" />
           <Button Style="{StaticResource Button.Icon}" Content="&#xE713;" Command="{cmd:Command OpenSettings}" ToolTip="{cmd:Tip OpenSettings}" />
           <Button Style="{StaticResource Button.Icon}" Content="&#xE793;" Command="{cmd:Command ToggleTheme}" ToolTip="{cmd:Tip ToggleTheme}" />
         </StackPanel>
@@ -190,7 +230,6 @@
                   </StackPanel>
                 </Border>
               </Popup>
-              <Button Style="{StaticResource Button.Icon}" Content="&#xE74E;" Command="{cmd:Command SaveSession}" ToolTip="{cmd:Tip SaveSession}" />
             </StackPanel>
           </StackPanel>
 

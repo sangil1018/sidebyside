@@ -78,6 +78,7 @@ public static class CommandRegistry
     private const ModifierKeys Shift = ModifierKeys.Shift;
     private const ModifierKeys Alt = ModifierKeys.Alt;
     private const ModifierKeys CtrlShift = ModifierKeys.Control | ModifierKeys.Shift;
+    private const ModifierKeys CtrlAlt = ModifierKeys.Control | ModifierKeys.Alt;
 
     /// <summary>기본 단축키 표. 사용자가 바꾼 값은 <see cref="ApplyOverrides"/>로 덮어쓴 <see cref="All"/>에 반영된다.</summary>
     public static IReadOnlyList<CommandDefinition> Defaults { get; } =
@@ -148,8 +149,16 @@ public static class CommandRegistry
         new(CommandIds.PrevDifference, L.T("이전 차이"), Key.F7, Shift, CommandScope.Global),
         new(CommandIds.ToggleDifferencesOnly, L.T("차이만 보기"), Key.I, Ctrl, CommandScope.Global),
         new(CommandIds.CompareSelectedFiles, L.T("선택한 파일 비교"), Key.D, CtrlShift, CommandScope.Global),
-        new(CommandIds.SaveSession, L.T("비교 세션 저장"), Key.S, CtrlShift, CommandScope.Global),
-        new(CommandIds.OpenSession, L.T("비교 세션 열기"), Key.O, Ctrl, CommandScope.Global),
+
+        // Space
+        new(CommandIds.NewSpace, L.T("새 Space"), Key.N, CtrlAlt, CommandScope.Global),
+        new(CommandIds.NextSpace, L.T("다음 Space"), Key.Right, CtrlAlt, CommandScope.Global),
+        new(CommandIds.PrevSpace, L.T("이전 Space"), Key.Left, CtrlAlt, CommandScope.Global),
+        .. Enumerable.Range(1, CommandIds.SpaceSlots).Select(n => new CommandDefinition(
+            CommandIds.SwitchSpace(n), L.F("Space {0}(으)로 전환", n), Key.D0 + n, CtrlAlt, CommandScope.Global)),
+        new(CommandIds.RenameSpace, L.T("Space 이름 바꾸기"), Key.None, None, CommandScope.Global),
+        new(CommandIds.DuplicateSpace, L.T("Space 복제"), Key.None, None, CommandScope.Global),
+        new(CommandIds.DeleteSpace, L.T("Space 삭제"), Key.None, None, CommandScope.Global),
 
         // 파일 비교 화면
         new(CommandIds.DiffNext, L.T("다음 차이"), Key.F7, None, CommandScope.Diff),

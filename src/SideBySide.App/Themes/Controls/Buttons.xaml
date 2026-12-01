@@ -48,6 +48,20 @@
     <Setter Property="FontSize" Value="{StaticResource FontSize.Icon}" />
   </Style>
 
+  <!-- 제목 표시줄 Space 칩: 데이터의 IsActive가 참이면 선택 배경 -->
+  <Style x:Key="Button.SpaceChip" TargetType="Button" BasedOn="{StaticResource Button.Ghost}">
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="Margin" Value="0,0,2,0" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding IsActive}" Value="True">
+        <Setter Property="Background" Value="{DynamicResource Brush.Selected}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key="Button.SmallIcon" TargetType="ButtonBase" BasedOn="{StaticResource Button.Icon}">
     <Setter Property="Width" Value="22" />
     <Setter Property="Height" Value="22" />
