@@ -27,20 +27,35 @@ public sealed class FileTransferService(IDialogService dialogs)
     /// <summary>
     /// 비교 복사: 정해 둔 파일만 같은 상대 경로로 복사한다.
     /// 비교에서 원본이 더 최신이라 고른 덮어쓰기(<see cref="CompareCopyFile.Overwrites"/>)는 묻지 않고 덮어쓰고,
+    /// 사용자가 강제 복사를 고른 파일(<see cref="CompareCopyFile.Forced"/>)은 대상이 계획을 세울 때 본 그대로(크기·수정 시각)일 때만
+    /// 묻지 않고 덮어쓴다 (그 사이 누가 고쳤으면 충돌 대화상자로 다시 묻는다).
     /// 그 밖의 충돌(복사 사이에 대상이 생겼거나 종류가 다른 경우)만 대화상자로 묻는다.
+    /// <paramref name="backup"/>이 있으면 그 대상을 덮어쓰기 전에 원래 내용을 백업한다 (실행 취소용).
     /// </summary>
-    public Task<TransferResult> CopyCompareAsync(CompareCopyPlan plan, string destination)
+    public Task<TransferResult> CopyCompareAsync(CompareCopyPlan plan, string destination, OverwriteBackup? backup = null)
     {
-        var overwrites = plan.Files.Where(f => f.Overwrites)
+        var overwrites = plan.Files.Where(f => f.Overwrites && !f.Forced)
             .Select(f => Path.GetFullPath(f.Target))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var forced = plan.Files.Where(f => f.Overwrites && f.Forced)
+            .GroupBy(f => Path.GetFullPath(f.Target), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var files = plan.Files.Select(f => (f.Source, f.Target)).ToList();
         return RunAsync(TransferKind.Copy, destination,
-            conflict => conflict.CanOverwrite
-                        && overwrites.Contains(Path.GetFullPath(conflict.DestinationPath))
-                        && conflict.SourceModifiedUtc > conflict.DestinationModifiedUtc,
-            (resolve, progress, ct) => FileTransfer.CopyFilesAsync(files, plan.Directories, destination, resolve, progress, ct));
+            conflict =>
+            {
+                if (!conflict.CanOverwrite) return false;
+                var target = Path.GetFullPath(conflict.DestinationPath);
+                if (forced.TryGetValue(target, out var f)) return IsUnchanged(f, conflict);
+                return overwrites.Contains(target) && conflict.SourceModifiedUtc > conflict.DestinationModifiedUtc;
+            },
+            (resolve, progress, ct) => FileTransfer.CopyFilesAsync(files, plan.Directories, destination, resolve, progress, ct, backup));
     }
+
+    /// <summary>강제 복사 대상이 계획을 세울 때 본 그대로인지 (크기·수정 시각이 같은지).</summary>
+    private static bool IsUnchanged(CompareCopyFile file, TransferConflict conflict)
+        => file.ExpectedTargetSize == conflict.DestinationSize
+           && file.ExpectedTargetModifiedUtc == conflict.DestinationModifiedUtc;
 
     private async Task<TransferResult> RunAsync(
         TransferKind kind, string destination, Func<TransferConflict, bool>? autoOverwrite,

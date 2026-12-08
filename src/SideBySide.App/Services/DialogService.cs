@@ -1,5 +1,6 @@
 using System.Windows;
 using SideBySide.App.Dialogs;
+using SideBySide.Core.Compare;
 using SideBySide.Core.FileSystem;
 using SideBySide.Core.Filtering;
 using SideBySide.Core.Rename;
@@ -34,6 +35,12 @@ public sealed class DialogService(ThemeManager theme) : IDialogService
     {
         var dialog = Prepare(new ConflictDialog(conflict));
         return dialog.ShowDialog() == true ? (dialog.Choice, dialog.ApplyToAll) : (ConflictChoice.Cancel, false);
+    }
+
+    public ForceCopyDecision AskForceCopy(CompareCopyPlan plan, string destination, bool toRight)
+    {
+        var dialog = Prepare(new ForceCopyDialog(plan, destination, toRight));
+        return dialog.ShowDialog() == true ? dialog.Decision : ForceCopyDecision.Cancel;
     }
 
     public FilterSettings? EditFilter(FilterSettings current, IList<FilterSettings> presets)

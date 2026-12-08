@@ -33,6 +33,9 @@ public static class AppPaths
     /// <summary>진단 로그 (<see cref="IsDiagnostics"/>일 때만 쓴다).</summary>
     public static string DiagLog => Path.Combine(DataDir ?? Local, "diag.log");
 
+    /// <summary>강제 복사로 덮어쓴 파일의 원래 내용 백업 (실행 취소용). 평소에는 %LOCALAPPDATA%\SideBySide\OverwriteBackup.</summary>
+    public static string OverwriteBackupDir => Path.Combine(DataDir ?? Local, "OverwriteBackup");
+
     /// <summary>UI 자동화(하네스·드라이버)로 띄운 인스턴스.</summary>
     public static bool IsAutomation => IsOn(AutomationVariable);
 

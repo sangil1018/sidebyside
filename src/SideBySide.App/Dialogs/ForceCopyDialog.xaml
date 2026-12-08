@@ -1,0 +1,85 @@
+<Window x:Class="SideBySide.App.Dialogs.ForceCopyDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:SideBySide.App.Infrastructure"
+        Style="{StaticResource Window.Dialog}" Title="{l:T '강제 복사'}" Width="680">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+  </Window.Resources>
+  <StackPanel>
+    <StackPanel Margin="20,18,20,16">
+      <TextBlock x:Name="Headline" TextWrapping="Wrap" FontWeight="SemiBold" />
+      <TextBlock x:Name="Subline" Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,4,0,14" />
+
+      <!-- 머리글: 행과 같은 열 너비 (행 목록에 스크롤 막대가 생기면 그만큼 오른쪽을 비운다) -->
+      <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="0,0,0,6">
+        <Grid x:Name="HeaderGrid">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="28" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="170" />
+            <ColumnDefinition Width="190" />
+          </Grid.ColumnDefinitions>
+          <CheckBox x:Name="SelectAllBox" VerticalAlignment="Center" ToolTip="{l:T '모두 선택'}" Click="OnSelectAll" />
+          <TextBlock Grid.Column="1" Style="{StaticResource Text.Secondary}" Text="{l:T '파일'}" />
+          <TextBlock x:Name="SourceHeader" Grid.Column="2" Style="{StaticResource Text.Secondary}" />
+          <TextBlock x:Name="TargetHeader" Grid.Column="3" Style="{StaticResource Text.Secondary}" />
+        </Grid>
+      </Border>
+      <ScrollViewer x:Name="RowsScroll" MaxHeight="264" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl x:Name="FileList">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="0,7">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="170" />
+                    <ColumnDefinition Width="190" />
+                  </Grid.ColumnDefinitions>
+                  <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+                  <!-- 이름과 폴더를 한 줄에: 길면 끝을 말줄임으로 자른다 (전체 경로는 툴팁) -->
+                  <TextBlock Grid.Column="1" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Target}">
+                    <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" />
+                    <Run Text="{Binding Folder, Mode=OneWay}" Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{StaticResource FontSize.Small}" />
+                  </TextBlock>
+                  <TextBlock Grid.Column="2" Text="{Binding SourceText}" Style="{StaticResource Text.Secondary}" />
+                  <StackPanel Grid.Column="3" Orientation="Horizontal">
+                    <Ellipse Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Newer}"
+                             Visibility="{Binding TargetNewer, Converter={StaticResource BoolToVisibility}}"
+                             ToolTip="{l:T '더 최신'}" />
+                    <TextBlock Text="{Binding TargetText}" />
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE72E;" FontSize="12" Margin="6,0,0,0"
+                               Foreground="{DynamicResource Brush.TextSecondary}"
+                               Visibility="{Binding TargetReadOnly, Converter={StaticResource BoolToVisibility}}"
+                               ToolTip="{l:T '읽기 전용'}" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+
+      <StackPanel x:Name="WarningLine" Orientation="Horizontal" Margin="0,12,0,0">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE7BA;" FontSize="13" Foreground="{DynamicResource Brush.DiffChangedMark}" Margin="0,0,8,0" />
+        <TextBlock x:Name="WarningText" Foreground="{DynamicResource Brush.DiffChangedMark}" TextWrapping="Wrap" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE81C;" FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,0,8,0" />
+        <TextBlock Style="{StaticResource Text.Secondary}" TextWrapping="Wrap"
+                   Text="{l:T '덮어쓴 파일은 백업되어 실행 취소로 되돌릴 수 있습니다.'}" />
+      </StackPanel>
+    </StackPanel>
+    <Border Style="{StaticResource Dialog.Footer}">
+      <DockPanel>
+        <Button x:Name="CancelButton" DockPanel.Dock="Left" Style="{StaticResource Button.Standard}" Content="{l:T '작업 취소'}" IsCancel="True" Click="OnCancel" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="ForceButton" Style="{StaticResource Button.Standard}" Click="OnForce" />
+          <Button x:Name="SkipButton" Style="{StaticResource Button.Primary}" Content="{l:T '건너뛰고 나머지 복사'}" IsDefault="True" Margin="8,0,0,0" Click="OnSkip" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </StackPanel>
+</Window>
