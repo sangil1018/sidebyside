@@ -189,6 +189,112 @@ public class FileTransferTests
         Assert.False(File.Exists(Path.Combine(dest, "big.bin")));
     }
 
+    /// <summary>덮어쓰는 도중 취소(=실패)돼도 기존 대상 파일은 그대로 남고, 임시 파일도 남지 않는다.</summary>
+    [Fact]
+    public async Task Cancelled_overwrite_keeps_existing_target()
+    {
+        using var d = new TempDir();
+        var big = Path.Combine(d.Path, "big.bin");
+        File.WriteAllBytes(big, new byte[16 * 1024 * 1024]);
+        var dest = d.Dir("dest");
+        var target = d.File("dest/big.bin", "precious", OldTime);
+        using var cts = new CancellationTokenSource();
+
+        var interval = FileTransfer.ReportIntervalMs;
+        FileTransfer.ReportIntervalMs = 0;
+        TransferResult result;
+        try
+        {
+            result = await FileTransfer.RunAsync(TransferKind.Copy, [big], dest, Always(ConflictChoice.Overwrite), new CancelAfterFirst(cts), cts.Token);
+        }
+        finally
+        {
+            FileTransfer.ReportIntervalMs = interval;
+        }
+
+        Assert.True(result.Cancelled);
+        Assert.Equal("precious", File.ReadAllText(target));
+        Assert.Equal(["big.bin"], Directory.GetFiles(dest).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task Overwrite_replaces_read_only_target_without_leftovers()
+    {
+        using var d = new TempDir();
+        var src = d.File("src/a.txt", "new", OldTime);
+        var dest = d.Dir("dest");
+        var target = d.File("dest/a.txt", "old");
+        File.SetAttributes(target, FileAttributes.ReadOnly);
+
+        var result = await FileTransfer.CopyFilesAsync([(src, target)], [], dest, Always(ConflictChoice.Overwrite));
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("new", File.ReadAllText(target));
+        Assert.Equal(OldTime, File.GetLastWriteTimeUtc(target));
+        Assert.Equal(["a.txt"], Directory.GetFiles(dest).Select(Path.GetFileName));
+        File.SetAttributes(target, FileAttributes.Normal);
+    }
+
+    [Fact]
+    public async Task Backup_keeps_original_and_restore_puts_it_back()
+    {
+        using var d = new TempDir();
+        var src = d.File("src/a.txt", "forced", OldTime);
+        var other = d.File("src/b.txt", "normal", OldTime);
+        var dest = d.Dir("dest");
+        var target = d.File("dest/a.txt", "original-newer", new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+        File.SetAttributes(target, FileAttributes.ReadOnly);
+        var otherTarget = d.File("dest/b.txt", "not-backed-up");
+        var backup = new OverwriteBackup(Path.Combine(d.Path, "backup"), [target]);
+
+        var result = await FileTransfer.CopyFilesAsync([(src, target), (other, otherTarget)], [], dest, Always(ConflictChoice.Overwrite), backup: backup);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("forced", File.ReadAllText(target));
+        Assert.Equal("normal", File.ReadAllText(otherTarget));
+        var entry = Assert.Single(backup.Entries); // 백업 대상만 백업한다
+        Assert.Equal("original-newer", File.ReadAllText(entry.BackupPath));
+
+        Assert.Empty(backup.Restore());
+        Assert.Equal("original-newer", File.ReadAllText(target));
+        Assert.True(File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly));
+        Assert.False(Directory.Exists(backup.Folder)); // 다 되돌리면 백업 폴더도 지운다
+        File.SetAttributes(target, FileAttributes.Normal);
+    }
+
+    [Fact]
+    public async Task Restore_skips_target_changed_after_overwrite()
+    {
+        using var d = new TempDir();
+        var src = d.File("src/a.txt", "forced", OldTime);
+        var dest = d.Dir("dest");
+        var target = d.File("dest/a.txt", "original");
+        var backup = new OverwriteBackup(Path.Combine(d.Path, "backup"), [target]);
+        await FileTransfer.CopyFilesAsync([(src, target)], [], dest, Always(ConflictChoice.Overwrite), backup: backup);
+
+        // 덮어쓴 뒤 누군가 다시 고침 → 그 변경을 지키기 위해 되돌리지 않는다
+        File.WriteAllText(target, "edited later");
+        Assert.Equal([Path.GetFullPath(target)], backup.Restore());
+        Assert.Equal("edited later", File.ReadAllText(target));
+        Assert.True(File.Exists(Assert.Single(backup.Entries).BackupPath));
+    }
+
+    [Fact]
+    public void Purge_removes_only_old_backup_folders()
+    {
+        using var d = new TempDir();
+        var root = d.Dir("backup");
+        var old = d.Dir("backup/old");
+        d.File("backup/old/0/a.txt", "x");
+        Directory.SetCreationTimeUtc(old, DateTime.UtcNow.AddDays(-10));
+        var recent = d.Dir("backup/recent");
+
+        OverwriteBackup.Purge(root, TimeSpan.FromDays(7));
+
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(recent));
+    }
+
     private sealed class CancelAfterFirst(CancellationTokenSource cts) : IProgress<TransferProgress>
     {
         public void Report(TransferProgress value)

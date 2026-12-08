@@ -778,7 +778,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (IsCompareMode && !Directory.Exists(destination)) Directory.CreateDirectory(destination);
         if (IsCompareMode && !move)
         {
-            if (!await CopyCompareAsync(paths, destination)) return;
+            if (!await CopyCompareAsync(paths, destination, toRight: ReferenceEquals(to, Right))) return;
         }
         else if (!await TransferAsync(paths, destination, move)) return;
 
@@ -1069,7 +1069,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// 비교 모드 복사: 선택 항목 중 반대쪽과 다르고 이쪽이 더 최신인 파일, 반대쪽에 없는 파일·폴더만
     /// 같은 상대 경로로 복사한다 (선택한 폴더는 하위를 비교 기준으로 다시 훑는다).
     /// </summary>
-    private async Task<bool> CopyCompareAsync(IReadOnlyList<string> sources, string destination)
+    private async Task<bool> CopyCompareAsync(IReadOnlyList<string> sources, string destination, bool toRight)
     {
         CompareCopyPlan plan;
         try
@@ -1082,27 +1082,57 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
+        // 반대쪽이 더 최신이거나 수정 시각이 같아 건너뛸 파일이 있으면 목록을 보여 주고 덮어쓸 파일을 고르게 한다 (기본은 건너뛰기)
+        OverwriteBackup? backup = null;
+        var skipped = plan.NotNewer + plan.NotNewerLinks;
+        if (plan.NotNewer > 0)
+        {
+            var decision = _ctx.Dialogs.AskForceCopy(plan, destination, toRight);
+            switch (decision.Choice)
+            {
+                case ForceCopyChoice.Cancel:
+                    return false;
+                case ForceCopyChoice.Force when decision.Selected.Count > 0:
+                    // 덮어쓸 파일의 원래 내용은 백업해 두고 실행 취소 때 되돌린다
+                    OverwriteBackup.Purge(SideBySide.Core.AppPaths.OverwriteBackupDir, BackupRetention);
+                    backup = new OverwriteBackup(SideBySide.Core.AppPaths.OverwriteBackupDir, decision.Selected.Select(f => f.Target));
+                    plan = plan.WithForced(decision.Selected);
+                    skipped = plan.NotNewer + plan.NotNewerLinks;
+                    break;
+                default:
+                    if (plan.IsEmpty) return false;
+                    break;
+            }
+        }
+
         if (plan.IsEmpty)
         {
-            ShowNotice(plan.NotNewer > 0
-                ? L.F("복사할 파일이 없습니다. 다른 파일 {0}개는 반대쪽이 더 최신이거나 수정 시각이 같아 건너뜁니다.", plan.NotNewer)
+            ShowNotice(skipped > 0
+                ? L.F("복사할 파일이 없습니다. 다른 파일 {0}개는 반대쪽이 더 최신이거나 수정 시각이 같아 건너뜁니다.", skipped)
                 : L.T("복사할 파일이 없습니다. 선택한 항목이 반대쪽과 같습니다."));
             return false;
         }
 
-        var result = await _transfers.CopyCompareAsync(plan, destination);
-        if (!result.Cancelled && plan.NotNewer > 0)
-            ShowNotice(L.F("반대쪽이 더 최신이거나 수정 시각이 같은 다른 파일 {0}개는 건너뛰었습니다.", plan.NotNewer));
-        return RecordUndo(result, destination, move: false);
+        var result = await _transfers.CopyCompareAsync(plan, destination, backup);
+        backup?.DeleteIfEmpty();
+        if (!result.Cancelled && skipped > 0)
+            ShowNotice(L.F("반대쪽이 더 최신이거나 수정 시각이 같은 다른 파일 {0}개는 건너뛰었습니다.", skipped));
+        return RecordUndo(result, destination, move: false, backup);
     }
 
+    /// <summary>강제 복사 백업을 보관하는 기간 (실행 취소 기록은 앱을 닫으면 사라지므로 넉넉히).</summary>
+    private static readonly TimeSpan BackupRetention = TimeSpan.FromDays(7);
+
     /// <summary>
-    /// 실행 취소를 기록한다. 대상에 새로 생긴 최상위 항목만 되돌린다 (병합되거나 덮어쓴 기존 항목은 원래 내용을 복구할 수 없으므로 제외).
+    /// 실행 취소를 기록한다. 대상에 새로 생긴 최상위 항목은 휴지통으로 되돌리고,
+    /// 강제 복사로 덮어쓴 파일(<paramref name="backup"/>)은 백업해 둔 원래 내용으로 되돌린다.
+    /// 그 밖에 병합되거나 덮어쓴 기존 항목은 원래 내용이 없으므로 제외한다.
     /// </summary>
-    private bool RecordUndo(TransferResult result, string destination, bool move)
+    private bool RecordUndo(TransferResult result, string destination, bool move, OverwriteBackup? backup = null)
     {
         var created = result.Items.Where(i => i.CreatedNew).ToList();
-        if (created.Count > 0)
+        var restorable = backup is { Entries.Count: > 0 } ? backup : null;
+        if (created.Count > 0 || restorable is not null)
         {
             if (move)
             {
@@ -1121,8 +1151,24 @@ public sealed partial class MainViewModel : ObservableObject
             else
             {
                 var copies = created.Select(i => i.Destination).ToList();
-                _undo.Push(L.F("복사 ({0}개)", copies.Count), () =>
-                    _transfers.RunIndeterminateAsync(L.F("복사 취소 · {0:N0}개", copies.Count), destination, () => _ctx.FileOperations.DeleteAsync(copies, permanent: false)));
+                var count = copies.Count + (restorable?.Entries.Count ?? 0);
+                _undo.Push(L.F("복사 ({0}개)", count), async () =>
+                {
+                    var ok = true;
+                    if (restorable is not null)
+                    {
+                        var failed = await Task.Run(restorable.Restore);
+                        ok = failed.Count == 0;
+                    }
+
+                    if (copies.Count > 0)
+                    {
+                        ok &= await _transfers.RunIndeterminateAsync(L.F("복사 취소 · {0:N0}개", copies.Count), destination,
+                            () => _ctx.FileOperations.DeleteAsync(copies, permanent: false));
+                    }
+
+                    return ok;
+                });
             }
         }
 

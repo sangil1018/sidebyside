@@ -70,6 +70,7 @@ public sealed record TransferResult(
 /// <item>수정·생성 시각과 속성을 보존 (비교 모드의 크기·날짜 판정이 복사 후에도 "같음"이 되도록)</item>
 /// <item>같은 볼륨 이동은 이름만 바꾸는 즉시 이동, 다른 볼륨은 복사 후 원본 삭제, 같은 이름 폴더는 병합</item>
 /// <item>항목별 오류는 모아서 계속 진행, 취소 시 쓰다 만 파일은 지운다</item>
+/// <item>기존 파일을 덮어쓸 때는 같은 폴더의 임시 파일에 끝까지 쓴 뒤 바꿔치기한다 (중간에 실패·취소돼도 기존 파일은 그대로)</item>
 /// </list>
 /// 콜백(<c>resolveConflict</c>)은 엔진 스레드에서 호출되므로 UI가 필요하면 호출 측에서 마샬링한다.
 /// </summary>
@@ -86,6 +87,7 @@ public sealed class FileTransfer
     private readonly Func<TransferConflict, Task<ConflictChoice>> _resolveConflict;
     private readonly IProgress<TransferProgress>? _progress;
     private readonly CancellationToken _ct;
+    private readonly OverwriteBackup? _backup;
     private readonly Stopwatch _watch = Stopwatch.StartNew();
     private readonly List<TransferError> _errors = [];
     private readonly List<TransferredItem> _items = [];
@@ -100,9 +102,10 @@ public sealed class FileTransfer
     private long _lastReportMs = long.MinValue / 2;
 
     private FileTransfer(TransferKind kind, string destination, Func<TransferConflict, Task<ConflictChoice>> resolveConflict,
-        IProgress<TransferProgress>? progress, CancellationToken ct)
+        IProgress<TransferProgress>? progress, CancellationToken ct, OverwriteBackup? backup = null)
     {
         _kind = kind;
+        _backup = backup;
         _destination = Path.GetFullPath(destination);
         _resolveConflict = resolveConflict;
         _progress = progress;
@@ -122,6 +125,7 @@ public sealed class FileTransfer
     /// 정해 둔 원본 파일 → 대상 파일 경로 목록을 복사한다 (비교 모드에서 다른 파일만 복사할 때).
     /// <paramref name="directories"/>는 새로 만들 폴더(상위가 먼저). 대상 파일이 있으면 <paramref name="resolveConflict"/>로 묻는다.
     /// 결과의 <see cref="TransferResult.Items"/>에는 대상에 새로 생긴 최상위 항목(폴더 또는 파일)과 덮어쓴 파일이 담긴다.
+    /// <paramref name="backup"/>이 있으면 그 대상(<see cref="OverwriteBackup.Covers"/>)을 덮어쓰기 전에 원래 내용을 백업 폴더로 옮겨 둔다.
     /// </summary>
     public static Task<TransferResult> CopyFilesAsync(
         IReadOnlyList<(string Source, string Target)> files,
@@ -129,8 +133,9 @@ public sealed class FileTransfer
         string destinationDirectory,
         Func<TransferConflict, Task<ConflictChoice>> resolveConflict,
         IProgress<TransferProgress>? progress = null,
-        CancellationToken ct = default)
-        => new FileTransfer(TransferKind.Copy, destinationDirectory, resolveConflict, progress, ct).CopyFilesAsync(files, directories);
+        CancellationToken ct = default,
+        OverwriteBackup? backup = null)
+        => new FileTransfer(TransferKind.Copy, destinationDirectory, resolveConflict, progress, ct, backup).CopyFilesAsync(files, directories);
 
     private async Task<TransferResult> CopyFilesAsync(
         IReadOnlyList<(string Source, string Target)> files, IReadOnlyList<(string Source, string Target)> directories)
@@ -382,35 +387,74 @@ public sealed class FileTransfer
         }
     }
 
+    /// <summary>
+    /// 파일 하나를 복사한다. 같은 폴더의 임시 파일에 끝까지 쓴 뒤 대상 자리에 놓는다:
+    /// 쓰는 도중 실패(디스크 부족·네트워크 끊김)하거나 취소돼도 기존 대상 파일은 그대로 남고, 지우는 것은 임시 파일뿐이다.
+    /// </summary>
     private async Task CopyFileAsync(FileInfo source, string target)
     {
+        var temp = TempPathFor(target);
+        try
+        {
+            await WriteCopyAsync(source, temp).ConfigureAwait(false);
+            if (File.Exists(target)) Replace(temp, target);
+            else File.Move(temp, target);
+        }
+        catch
+        {
+            TryDelete(temp);
+            throw;
+        }
+    }
+
+    /// <summary>다 쓴 임시 파일로 대상을 바꾼다. 백업 대상이면 원래 파일을 먼저 백업 폴더로 옮기고, 실패하면 되돌린다.</summary>
+    private void Replace(string temp, string target)
+    {
+        if (_backup?.Covers(target) == true)
+        {
+            _backup.Stash(target);
+            try
+            {
+                File.Move(temp, target);
+            }
+            catch
+            {
+                _backup.Unstash(target);
+                throw;
+            }
+
+            _backup.Commit(target);
+            return;
+        }
+
         ClearReadOnly(target);
+        File.Move(temp, target, overwrite: true);
+    }
+
+    /// <summary>대상과 같은 폴더(같은 볼륨이라 바꿔치기가 즉시)의 숨은 임시 파일 경로.</summary>
+    private static string TempPathFor(string target)
+        => Path.Combine(Path.GetDirectoryName(target)!, "." + Path.GetFileName(target) + "." + Guid.NewGuid().ToString("N")[..8] + ".sbs-tmp");
+
+    private async Task WriteCopyAsync(FileInfo source, string target)
+    {
         if (source.Length < StreamThreshold)
         {
-            File.Copy(source.FullName, target, overwrite: true);
+            File.Copy(source.FullName, target, overwrite: false);
             _bytesDone += source.Length;
         }
         else
         {
-            try
+            var read = new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.Read, Options = FileOptions.SequentialScan | FileOptions.Asynchronous, BufferSize = 0 };
+            var write = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous, BufferSize = 0, PreallocationSize = source.Length };
+            await using var input = new FileStream(source.FullName, read);
+            await using var output = new FileStream(target, write);
+            var buffer = new byte[BufferSize];
+            int n;
+            while ((n = await input.ReadAsync(buffer, _ct).ConfigureAwait(false)) > 0)
             {
-                var read = new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.Read, Options = FileOptions.SequentialScan | FileOptions.Asynchronous, BufferSize = 0 };
-                var write = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous, BufferSize = 0, PreallocationSize = source.Length };
-                await using var input = new FileStream(source.FullName, read);
-                await using var output = new FileStream(target, write);
-                var buffer = new byte[BufferSize];
-                int n;
-                while ((n = await input.ReadAsync(buffer, _ct).ConfigureAwait(false)) > 0)
-                {
-                    await output.WriteAsync(buffer.AsMemory(0, n), _ct).ConfigureAwait(false);
-                    _bytesDone += n;
-                    Report(force: false);
-                }
-            }
-            catch
-            {
-                TryDelete(target);
-                throw;
+                await output.WriteAsync(buffer.AsMemory(0, n), _ct).ConfigureAwait(false);
+                _bytesDone += n;
+                Report(force: false);
             }
         }
 

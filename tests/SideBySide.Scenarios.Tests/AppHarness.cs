@@ -7,6 +7,7 @@ using SideBySide.App.Commands;
 using SideBySide.App.Services;
 using SideBySide.App.ViewModels;
 using SideBySide.Core;
+using SideBySide.Core.Compare;
 using SideBySide.Core.FileSystem;
 using SideBySide.Core.Filtering;
 using SideBySide.Core.Localization;
@@ -105,6 +106,31 @@ internal sealed class FakeDialogs : IDialogService
         return ConfirmAnswer;
     }
 
+    /// <summary>강제 복사 질문에 돌려줄 답.</summary>
+    public ForceCopyChoice ForceCopyAnswer { get; set; } = ForceCopyChoice.Skip;
+
+    /// <summary>강제 덮어쓰기를 고를 때 체크할 파일 (정하지 않으면 모두).</summary>
+    public Func<CompareCopyFile, bool>? ForceCopySelect { get; set; }
+
+    /// <summary>강제 복사 질문이 떠 있는 동안 일어날 일 (그 사이 대상 파일이 바뀌는 경우 등).</summary>
+    public Action? WhileForceCopyAsked { get; set; }
+
+    /// <summary>강제 복사 질문에 보여 준 계획과 방향 (건너뛸 파일 목록 확인용).</summary>
+    public List<(CompareCopyPlan Plan, bool ToRight)> ForceCopyAsked { get; } = [];
+
+    public ForceCopyDecision AskForceCopy(CompareCopyPlan plan, string destination, bool toRight)
+    {
+        Asked.Add("강제 복사: " + plan.NotNewer);
+        ForceCopyAsked.Add((plan, toRight));
+        WhileForceCopyAsked?.Invoke();
+        return ForceCopyAnswer switch
+        {
+            ForceCopyChoice.Force => new ForceCopyDecision(ForceCopyChoice.Force, plan.NotNewerFiles.Where(ForceCopySelect ?? (_ => true)).ToList()),
+            ForceCopyChoice.Skip => ForceCopyDecision.Skip,
+            _ => ForceCopyDecision.Cancel,
+        };
+    }
+
     /// <summary>이름 입력 등에 돌려줄 답. null이면 취소.</summary>
     public string? PromptAnswer { get; set; }
 
@@ -114,7 +140,11 @@ internal sealed class FakeDialogs : IDialogService
         return PromptAnswer;
     }
 
-    public (ConflictChoice Choice, bool ApplyToAll) ResolveConflict(TransferConflict conflict) => (ConflictAnswer, true);
+    public (ConflictChoice Choice, bool ApplyToAll) ResolveConflict(TransferConflict conflict)
+    {
+        Asked.Add("충돌: " + Path.GetFileName(conflict.DestinationPath));
+        return (ConflictAnswer, true);
+    }
 
     public FilterSettings? EditFilter(FilterSettings current, IList<FilterSettings> presets) => null;
 
