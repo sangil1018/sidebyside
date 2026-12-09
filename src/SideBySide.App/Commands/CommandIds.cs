@@ -5,6 +5,7 @@ public static class CommandIds
 {
     // 모드·레이아웃
     public const string ToggleDualPane = nameof(ToggleDualPane);
+    public const string ToggleSplitOrientation = nameof(ToggleSplitOrientation);
     public const string ToggleCompare = nameof(ToggleCompare);
     public const string TogglePreview = nameof(TogglePreview);
     public const string ToggleSidebar = nameof(ToggleSidebar);

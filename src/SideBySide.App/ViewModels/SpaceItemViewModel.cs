@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using SideBySide.App.Infrastructure;
 using SideBySide.Core.Localization;
 using SideBySide.Core.Settings;
 using SideBySide.Core.Spaces;
@@ -40,8 +41,8 @@ public sealed partial class SpaceItemViewModel(Space model) : ObservableObject
                 SpaceLayout.Compare => L.T("두 창 비교"),
                 _ => L.T("한 창"),
             };
-            var lines = new List<string> { $"{Model.Name} · {layout}", L.T("왼쪽: ") + Describe(Model.Left) };
-            if (Model.Layout != SpaceLayout.Single) lines.Add(L.T("오른쪽: ") + Describe(Model.Right));
+            var lines = new List<string> { $"{Model.Name} · {layout}", PaneNames.Side(right: false) + ": " + Describe(Model.Left) };
+            if (Model.Layout != SpaceLayout.Single) lines.Add(PaneNames.Side(right: true) + ": " + Describe(Model.Right));
             return string.Join("\n", lines);
         }
     }

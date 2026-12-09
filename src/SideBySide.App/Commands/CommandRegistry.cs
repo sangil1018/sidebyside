@@ -87,14 +87,15 @@ public static class CommandRegistry
     [
         // 모드·레이아웃
         new(CommandIds.ToggleDualPane, L.T("한 창 / 두 창 전환"), Key.D, Ctrl, CommandScope.Global),
+        new(CommandIds.ToggleSplitOrientation, L.T("두 창 가로 / 세로 배치 전환"), Key.L, CtrlShift, CommandScope.Global),
         new(CommandIds.ToggleCompare, L.T("두 창 비교 켜기/끄기"), Key.M, Ctrl, CommandScope.Global),
         new(CommandIds.TogglePreview, L.T("미리보기 창"), Key.P, Alt, CommandScope.Global),
         new(CommandIds.ToggleSidebar, L.T("탐색 창"), Key.B, CtrlShift, CommandScope.Global),
         new(CommandIds.ToggleHidden, L.T("숨김 항목 표시"), Key.H, Ctrl, CommandScope.Global),
         new(CommandIds.ToggleTheme, L.T("라이트 / 다크 테마"), Key.T, CtrlShift, CommandScope.Global),
         new(CommandIds.OpenSettings, L.T("환경설정"), Key.OemComma, Ctrl, CommandScope.Global),
-        new(CommandIds.SwitchPane, L.T("왼쪽 / 오른쪽 창 전환"), Key.Tab, None, CommandScope.FileList),
-        new(CommandIds.SwapPanes, L.T("좌우 창 바꾸기"), Key.U, Ctrl, CommandScope.Global),
+        new(CommandIds.SwitchPane, L.T("두 창 사이 전환"), Key.Tab, None, CommandScope.FileList),
+        new(CommandIds.SwapPanes, L.T("두 창 맞바꾸기"), Key.U, Ctrl, CommandScope.Global),
         new(CommandIds.ViewDetails, L.T("자세히"), Key.D6, CtrlShift, CommandScope.Global, "Ctrl+Shift+6"),
         new(CommandIds.ViewMediumIcons, L.T("중간 아이콘"), Key.D3, CtrlShift, CommandScope.Global, "Ctrl+Shift+3"),
         new(CommandIds.ViewLargeIcons, L.T("큰 아이콘"), Key.D2, CtrlShift, CommandScope.Global, "Ctrl+Shift+2"),
@@ -136,10 +137,10 @@ public static class CommandRegistry
         new(CommandIds.OpenTerminal, L.T("여기서 터미널 열기"), Key.Oem3, CtrlShift, CommandScope.Global, "Ctrl+Shift+`"),
         new(CommandIds.PinFavorite, L.T("즐겨찾기에 고정"), Key.None, None, CommandScope.Global),
         // Global: 목록 밖(도구 모음 클릭 후 등)에서도 동작. 입력란 안에서는 TextBox가 먼저 처리해 단어 이동 유지
-        new(CommandIds.CopyToRight, L.T("오른쪽 창으로 복사"), Key.Right, Ctrl, CommandScope.Global),
-        new(CommandIds.CopyToLeft, L.T("왼쪽 창으로 복사"), Key.Left, Ctrl, CommandScope.Global),
-        new(CommandIds.MoveToRight, L.T("오른쪽 창으로 이동"), Key.Right, CtrlShift, CommandScope.Global),
-        new(CommandIds.MoveToLeft, L.T("왼쪽 창으로 이동"), Key.Left, CtrlShift, CommandScope.Global),
+        new(CommandIds.CopyToRight, L.T("오른쪽(아래) 창으로 복사"), Key.Right, Ctrl, CommandScope.Global),
+        new(CommandIds.CopyToLeft, L.T("왼쪽(위) 창으로 복사"), Key.Left, Ctrl, CommandScope.Global),
+        new(CommandIds.MoveToRight, L.T("오른쪽(아래) 창으로 이동"), Key.Right, CtrlShift, CommandScope.Global),
+        new(CommandIds.MoveToLeft, L.T("왼쪽(위) 창으로 이동"), Key.Left, CtrlShift, CommandScope.Global),
         new(CommandIds.EjectDrive, L.T("USB 장치 안전하게 제거"), Key.E, CtrlShift, CommandScope.Global),
 
         // 필터

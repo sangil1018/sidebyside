@@ -93,6 +93,9 @@ public sealed class AppSettings
     /// <summary>두 창이 켜져 있을 때 비교도 켠 채로 시작할지.</summary>
     public bool CompareMode { get; set; }
 
+    /// <summary>두 창 배치: false면 가로 모드(좌우), true면 세로 모드(위아래). 모든 Space에 공통이다.</summary>
+    public bool VerticalSplit { get; set; }
+
     public bool ShowHidden { get; set; }
 
     public ViewMode ViewMode { get; set; } = ViewMode.Details;

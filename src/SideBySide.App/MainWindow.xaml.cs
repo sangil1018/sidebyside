@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     }
 
     private SideColumn _side;
+    private (bool Dual, bool Vertical) _paneLayout = (false, false);
+    private bool _resetPaneSizes = true;
 
     public MainWindow(MainViewModel viewModel, AppSettings settings, CommandHost commands)
     {
@@ -68,6 +70,7 @@ public partial class MainWindow : Window
         viewModel.OpenShortcutChanged += (_, _) => RegisterOpenShortcut();
         PreviewMouseDown += OnPreviewMouseDown;
         PreviewKeyDown += OnSwitcherPreviewKeyDown;
+        PreviewKeyDown += OnPaneArrowPreviewKeyDown;
         PreviewKeyUp += OnSwitcherPreviewKeyUp;
         Deactivated += (_, _) => ViewModel.CloseSpaceSwitcher(); // 다른 창으로 가면 Alt를 놓는 순간을 받을 수 없다
 
@@ -107,13 +110,10 @@ public partial class MainWindow : Window
                 UpdateColumns();
                 break;
             case nameof(MainViewModel.IsDualPane):
-                if (ViewModel.IsDualPane)
-                {
-                    // 두 창을 켜면 좌우 같은 너비로 시작
-                    LeftColumn.Width = new GridLength(1, GridUnitType.Star);
-                    RightColumn.Width = new GridLength(1, GridUnitType.Star);
-                }
-
+            case nameof(MainViewModel.IsVerticalSplit):
+                // 두 창을 켜거나 배치를 바꾸면 두 창을 같은 크기로 시작
+                _resetPaneSizes = true;
+                UpdateColumns();
                 break;
             case nameof(MainViewModel.IsDiffOpen):
                 if (ViewModel.IsDiffOpen) Dispatcher.BeginInvoke(DiffView.FocusContent);
@@ -144,9 +144,7 @@ public partial class MainWindow : Window
 
         SidebarSplitter.Visibility = vm.IsSidebarVisible ? Visibility.Visible : Visibility.Collapsed;
 
-        RightColumn.Width = vm.IsRightPaneVisible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        RightColumn.MinWidth = vm.IsRightPaneVisible ? 240 : 0;
-        RightPane.Visibility = PaneSplitter.Visibility = vm.IsRightPaneVisible ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePaneLayout();
 
         // 오른쪽 열: 열린 도구가 있으면 도구 패널, 아니면 미리보기 (너비는 각자 저장)
         var side = vm.Tools.HasPanelTools ? SideColumn.Tools : vm.ShowPreview ? SideColumn.Preview : SideColumn.None;
@@ -166,6 +164,102 @@ public partial class MainWindow : Window
         PreviewPane.Visibility = side == SideColumn.Preview ? Visibility.Visible : Visibility.Collapsed;
         ToolPanel.Visibility = side == SideColumn.Tools ? Visibility.Visible : Visibility.Collapsed;
         PreviewSplitter.Visibility = side == SideColumn.None ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>
+    /// 두 창 배치. 가로 모드는 왼쪽·오른쪽 창을 열로, 세로 모드는 위·아래 행으로 놓는다 (왼쪽 창이 위).
+    /// 쓰지 않는 방향의 칸은 0으로 접고, 배치가 바뀌었을 때만 두 창 크기를 같게 되돌린다(사용자가 끌어 둔 비율 유지).
+    /// </summary>
+    private void UpdatePaneLayout()
+    {
+        var dual = ViewModel.IsRightPaneVisible;
+        var vertical = dual && ViewModel.IsVerticalSplit;
+        var layout = (dual, vertical);
+        var star = new GridLength(1, GridUnitType.Star);
+        var none = new GridLength(0);
+
+        if (_resetPaneSizes || layout != _paneLayout)
+        {
+            LeftColumn.Width = star;
+            TopRow.Height = star;
+            RightColumn.Width = dual && !vertical ? star : none;
+            BottomRow.Height = vertical ? star : none;
+            _resetPaneSizes = false;
+            _paneLayout = layout;
+        }
+
+        PaneSplitColumn.Width = dual && !vertical ? GridLength.Auto : none;
+        PaneSplitRow.Height = vertical ? GridLength.Auto : none;
+        LeftColumn.MinWidth = RightColumn.MinWidth = dual && !vertical ? 240 : 0;
+        TopRow.MinHeight = BottomRow.MinHeight = vertical ? 120 : 0; // 창 최소 높이(420)에서도 두 칸이 다 들어가게
+        PanesColumn.MinWidth = dual && !vertical ? 480 : 240;
+
+        Grid.SetRow(PaneSplitter, vertical ? 1 : 0);
+        Grid.SetColumn(PaneSplitter, vertical ? 0 : 1);
+        Grid.SetRow(RightPane, vertical ? 2 : 0);
+        Grid.SetColumn(RightPane, vertical ? 0 : 2);
+        PaneSplitter.Style = (Style)FindResource(vertical ? "Splitter.Rows" : "Splitter");
+        RightPane.Visibility = PaneSplitter.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePaneDirectionTexts(vertical);
+    }
+
+    /// <summary>두 창 복사·이동·맞바꾸기 단추의 화살표와 도움말을 배치(좌우/위아래)에 맞춘다.</summary>
+    private void UpdatePaneDirectionTexts(bool vertical)
+    {
+        CopyToRightGlyph.Text = MoveToRightGlyph.Text = vertical ? "\uE74B" : "\uE72A";
+        CopyToLeftGlyph.Text = MoveToLeftGlyph.Text = vertical ? "\uE74A" : "\uE72B";
+        SwapPanesButton.Content = vertical ? "\uE8CB" : "\uE8AB";
+
+        CopyToRightButton.ToolTip = DirectionTip(CommandIds.CopyToRight, vertical ? L.T("아래 창으로 복사") : L.T("오른쪽 창으로 복사"), vertical);
+        CopyToLeftButton.ToolTip = DirectionTip(CommandIds.CopyToLeft, vertical ? L.T("위 창으로 복사") : L.T("왼쪽 창으로 복사"), vertical);
+        MoveToRightButton.ToolTip = DirectionTip(CommandIds.MoveToRight, vertical ? L.T("아래 창으로 이동") : L.T("오른쪽 창으로 이동"), vertical);
+        MoveToLeftButton.ToolTip = DirectionTip(CommandIds.MoveToLeft, vertical ? L.T("위 창으로 이동") : L.T("왼쪽 창으로 이동"), vertical);
+        SwapPanesButton.ToolTip = DirectionTip(CommandIds.SwapPanes, vertical ? L.T("위아래 창 바꾸기") : L.T("좌우 창 바꾸기"), vertical: false);
+    }
+
+    /// <summary>"아래 창으로 복사 (Ctrl+Right, Ctrl+Down)" — 세로 모드에서는 ←/→ 대신 쓸 수 있는 ↑/↓ 단축키도 함께 적는다.</summary>
+    private static string DirectionTip(string commandId, string title, bool vertical)
+    {
+        var def = CommandRegistry.Get(commandId);
+        var gestures = new List<string>();
+        if (def.Gesture.Length > 0) gestures.Add(def.Gesture);
+        if (vertical && VerticalKey(def.Key) is { } alt) gestures.Add(CommandDefinition.FormatGesture(alt, def.Modifiers));
+        return gestures.Count > 0 ? $"{title} ({string.Join(", ", gestures)})" : title;
+    }
+
+    /// <summary>세로 모드에서 ←/→ 방향 단축키 대신 받을 ↑/↓ 키.</summary>
+    private static Key? VerticalKey(Key key) => key switch
+    {
+        Key.Right => Key.Down,
+        Key.Left => Key.Up,
+        _ => null,
+    };
+
+    /// <summary>
+    /// 세로 모드: 반대쪽 창 복사·이동 단축키(기본 Ctrl+→/←, Ctrl+Shift+→/←)를 ↓/↑로도 받는다 (아래 창 = 오른쪽 창).
+    /// 파일 목록이 Ctrl+↓/↑를 먼저 써 버리므로 미리 가로챈다. 입력란·파일 비교 화면에서는 그대로 둔다.
+    /// </summary>
+    private void OnPaneArrowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Handled || Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
+        if (HandlePaneArrowKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
+    }
+
+    /// <summary>세로 모드 ↓/↑ 단축키 처리. 처리했으면 true (명령을 지금 쓸 수 없어도 목록이 키를 다시 쓰지 않게 true).</summary>
+    internal bool HandlePaneArrowKey(Key key, ModifierKeys modifiers)
+    {
+        var vm = ViewModel;
+        if (!vm.IsVerticalDual || vm.IsDiffOpen || vm.IsSwitcherOpen || key is not (Key.Down or Key.Up)) return false;
+
+        foreach (var id in new[] { CommandIds.CopyToRight, CommandIds.CopyToLeft, CommandIds.MoveToRight, CommandIds.MoveToLeft })
+        {
+            var def = CommandRegistry.Get(id);
+            if (def.Modifiers == ModifierKeys.None || def.Modifiers != modifiers || VerticalKey(def.Key) != key) continue;
+            if (vm.Commands[id].CanExecute(null)) vm.Commands[id].Execute(null);
+            return true;
+        }
+
+        return false;
     }
 
     private void RememberSideWidth()
