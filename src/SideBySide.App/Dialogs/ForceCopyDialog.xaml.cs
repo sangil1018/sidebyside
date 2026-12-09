@@ -19,8 +19,8 @@ public partial class ForceCopyDialog : Window
     public ForceCopyDialog(CompareCopyPlan plan, string destination, bool toRight)
     {
         InitializeComponent();
-        var sourceSide = toRight ? L.T("왼쪽") : L.T("오른쪽");
-        var targetSide = toRight ? L.T("오른쪽") : L.T("왼쪽");
+        var sourceSide = PaneNames.Side(right: !toRight);
+        var targetSide = PaneNames.Side(right: toRight);
 
         Headline.Text = L.F("{0} 창 파일이 더 최신이거나 수정 시각이 같은 {1}개를 건너뜁니다.", targetSide, plan.NotNewer);
         Subline.Text = plan.IsEmpty

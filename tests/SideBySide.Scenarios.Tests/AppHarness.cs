@@ -103,8 +103,11 @@ internal sealed class FakeDialogs : IDialogService
     public bool? AskYesNoCancel(string message, string title)
     {
         Asked.Add(title + ": " + message);
-        return ConfirmAnswer;
+        return YesNoCancelAnswer is { } answer ? answer() : ConfirmAnswer;
     }
+
+    /// <summary>예/아니요/취소 질문에 돌려줄 답 (null을 돌려주면 취소). 정하지 않으면 <see cref="ConfirmAnswer"/>.</summary>
+    public Func<bool?>? YesNoCancelAnswer { get; set; }
 
     /// <summary>강제 복사 질문에 돌려줄 답.</summary>
     public ForceCopyChoice ForceCopyAnswer { get; set; } = ForceCopyChoice.Skip;

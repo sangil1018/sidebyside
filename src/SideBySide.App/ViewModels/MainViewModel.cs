@@ -40,7 +40,16 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>두 창(분할): 일반 탐색 창 두 개를 나란히. 비교는 <see cref="IsCompareMode"/>로 따로 켠다.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRightPaneVisible))]
+    [NotifyPropertyChangedFor(nameof(IsSinglePane))]
+    [NotifyPropertyChangedFor(nameof(IsHorizontalDual))]
+    [NotifyPropertyChangedFor(nameof(IsVerticalDual))]
     private bool _isDualPane;
+
+    /// <summary>두 창 배치: false면 가로 모드(좌우), true면 세로 모드(위아래). 왼쪽 창이 위, 오른쪽 창이 아래가 된다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHorizontalDual))]
+    [NotifyPropertyChangedFor(nameof(IsVerticalDual))]
+    private bool _isVerticalSplit;
 
     /// <summary>두 창을 서로 비교. 켜면 두 창이 자동으로 켜지고, 두 창을 끄면 비교도 꺼진다.</summary>
     [ObservableProperty]
@@ -123,6 +132,8 @@ public sealed partial class MainViewModel : ObservableObject
         Preview = new PreviewViewModel();
 
         _isDualPane = s.DualPane;
+        _isVerticalSplit = s.VerticalSplit;
+        PaneNames.IsVertical = _isVerticalSplit;
         _isCompareMode = s.DualPane && s.CompareMode;
         _showPreview = s.ShowPreview;
         _showSidebar = s.ShowSidebar;
@@ -167,6 +178,41 @@ public sealed partial class MainViewModel : ObservableObject
     public ModuleManager Tools => _modules;
 
     public bool IsRightPaneVisible => IsDualPane;
+
+    /// <summary>
+    /// 제목 표시줄의 "한 창" 단추. 세 단추(한 창·가로·세로) 모두 선택될 때(true)만 동작하고, 선택이 풀릴 때(false)는
+    /// 다른 단추가 상태를 정하므로 무시한다 — 열린 파일 비교를 닫을지 묻고 취소하면 아무것도 바꾸지 않기 위해.
+    /// </summary>
+    public bool IsSinglePane
+    {
+        get => !IsDualPane;
+        set
+        {
+            if (!value || !IsDualPane) return;
+            if (CloseDiffForModeChange()) IsDualPane = false;
+            else RefreshLayoutButtons();
+        }
+    }
+
+    /// <summary>제목 표시줄의 "가로" 단추: 두 창을 좌우로.</summary>
+    public bool IsHorizontalDual
+    {
+        get => IsDualPane && !IsVerticalSplit;
+        set
+        {
+            if (value) SetDualLayout(vertical: false);
+        }
+    }
+
+    /// <summary>제목 표시줄의 "세로" 단추: 두 창을 위아래로.</summary>
+    public bool IsVerticalDual
+    {
+        get => IsDualPane && IsVerticalSplit;
+        set
+        {
+            if (value) SetDualLayout(vertical: true);
+        }
+    }
 
     public bool IsSidebarVisible => ShowSidebar;
 
@@ -261,6 +307,7 @@ public sealed partial class MainViewModel : ObservableObject
         s.Right = Right.SaveState();
         s.DualPane = IsDualPane;
         s.CompareMode = IsCompareMode;
+        s.VerticalSplit = IsVerticalSplit;
         s.ShowPreview = ShowPreview;
         s.ShowSidebar = ShowSidebar;
         s.ViewMode = ViewMode;
@@ -405,6 +452,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         // 모드·레이아웃
         c.Register(CommandIds.ToggleDualPane, ToggleDualPane);
+        c.Register(CommandIds.ToggleSplitOrientation, () => SetDualLayout(!IsVerticalSplit));
         c.Register(CommandIds.ToggleCompare, ToggleCompare);
         c.Register(CommandIds.TogglePreview, () => ShowPreview = !ShowPreview);
         c.Register(CommandIds.ToggleSidebar, () => ShowSidebar = !ShowSidebar);
@@ -525,6 +573,34 @@ public sealed partial class MainViewModel : ObservableObject
         if (!CloseDiffForModeChange()) return;
         IsDualPane = !IsDualPane;
     }
+
+    /// <summary>두 창을 가로(좌우) 또는 세로(위아래) 배치로 켠다. 한 창이었으면 두 창으로 바꾼다.</summary>
+    private void SetDualLayout(bool vertical)
+    {
+        if (!IsDualPane && !CloseDiffForModeChange())
+        {
+            // 파일 비교 닫기를 취소: 배치도 그대로 두고, 누른 단추가 선택된 채 남지 않게 한다
+            RefreshLayoutButtons();
+            return;
+        }
+
+        IsVerticalSplit = vertical;
+        IsDualPane = true;
+    }
+
+    /// <summary>
+    /// 단추를 눌렀지만 상태를 바꾸지 않았을 때, 라디오 단추 선택을 실제 상태로 되돌린다.
+    /// 바인딩이 값을 쓰는 도중에는 다시 읽지 않을 수 있어 그 처리가 끝난 뒤에 알린다.
+    /// </summary>
+    private void RefreshLayoutButtons()
+        => Dispatcher.CurrentDispatcher.BeginInvoke(() =>
+        {
+            OnPropertyChanged(nameof(IsSinglePane));
+            OnPropertyChanged(nameof(IsHorizontalDual));
+            OnPropertyChanged(nameof(IsVerticalDual));
+        }, DispatcherPriority.Input);
+
+    partial void OnIsVerticalSplitChanged(bool value) => PaneNames.IsVertical = value;
 
     /// <summary>두 창 비교 켜기/끄기. 두 창이 꺼져 있으면 함께 켠다.</summary>
     private void ToggleCompare()
@@ -762,14 +838,14 @@ public sealed partial class MainViewModel : ObservableObject
         var destination = to.ActiveTab.Path;
         if (paths.Count == 0)
         {
-            var side = ReferenceEquals(from, Left) ? L.T("왼쪽 창") : L.T("오른쪽 창");
+            var side = PaneNames.Pane(right: !ReferenceEquals(from, Left));
             ShowNotice(move ? L.F("{0}에서 이동할 항목을 선택하세요.", side) : L.F("{0}에서 복사할 항목을 선택하세요.", side));
             return;
         }
 
         if (destination.Length == 0)
         {
-            var side = ReferenceEquals(to, Left) ? L.T("왼쪽 창") : L.T("오른쪽 창");
+            var side = PaneNames.Pane(right: !ReferenceEquals(to, Left));
             ShowNotice(move ? L.F("{0}에서 이동할 대상 폴더를 여세요.", side) : L.F("{0}에서 복사할 대상 폴더를 여세요.", side));
             return;
         }
@@ -821,7 +897,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (IsRightPaneVisible && left is { IsDirectory: false, IsPlaceholder: false } && right is { IsDirectory: false, IsPlaceholder: false })
             _ = OpenFileDiffAsync(left.FullPath, right.FullPath);
         else
-            _ctx.Dialogs.ShowError(L.T("비교할 파일을 왼쪽·오른쪽 창에서 하나씩 선택하거나, 한 창에서 두 개를 선택하세요."));
+            _ctx.Dialogs.ShowError(L.T("비교할 파일을 두 창에서 하나씩 선택하거나, 한 창에서 두 개를 선택하세요."));
     }
 
     /// <summary>
