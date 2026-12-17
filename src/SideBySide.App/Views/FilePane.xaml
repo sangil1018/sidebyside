@@ -6,6 +6,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:SideBySide.App.ViewModels"
              xmlns:views="clr-namespace:SideBySide.App.Views"
+             xmlns:sys="clr-namespace:System;assembly=System.Runtime"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance vm:PaneViewModel}"
              PreviewMouseDown="OnAnyMouseDown"
@@ -108,255 +109,282 @@
     </DataTemplate>
   </UserControl.Resources>
 
-  <Grid Background="{DynamicResource Brush.SurfaceBg}">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="36" />
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="*" />
-    </Grid.RowDefinitions>
+  <DockPanel Background="{DynamicResource Brush.SurfaceBg}" LastChildFill="True">
+    <!-- ── 탭 표시줄 (위·왼쪽·오른쪽: 코드 비하인드 ApplyTabPlacement가 배치를 바꾼다) ── -->
+    <Grid x:Name="TabBar" DockPanel.Dock="Top" Height="36">
+      <Border x:Name="TabBarBorder" Background="{DynamicResource Brush.WindowBg}" Padding="6,0,0,0" Style="{StaticResource DimWhenInactive}">
+        <ScrollViewer x:Name="TabScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
+          <StackPanel x:Name="TabStack" Orientation="Horizontal">
+            <ItemsControl x:Name="TabItems" ItemsSource="{Binding Tabs}" Focusable="False"
+                          PreviewMouseLeftButtonDown="OnTabMouseDown" PreviewMouseMove="OnTabMouseMove"
+                          PreviewMouseLeftButtonUp="OnTabMouseUp" LostMouseCapture="OnTabLostCapture">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="{Binding DataContext.IsVerticalTabs, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={x:Static views:FilePane.TabOrientation}}" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:TabViewModel}">
+                  <Border x:Name="TabBd" Height="30" Margin="0,6,2,0" Padding="12,0,4,0" CornerRadius="6,6,0,0"
+                          Background="Transparent" MinWidth="110" MaxWidth="220" ToolTip="{Binding Path}"
+                          Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <Border.InputBindings>
+                      <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding}"
+                                    Command="{Binding DataContext.ActivateTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                      <MouseBinding MouseAction="MiddleClick" CommandParameter="{Binding}"
+                                    Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                    </Border.InputBindings>
+                    <Border.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="{l:T '탭 닫기'}" CommandParameter="{Binding}"
+                                  Command="{Binding PlacementTarget.Tag.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Header="{l:T '다른 탭 모두 닫기'}" CommandParameter="{Binding}"
+                                  Command="{Binding PlacementTarget.Tag.CloseOtherTabsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <Separator />
+                        <MenuItem Header="{l:T '탭 위치'}">
+                          <MenuItem Header="{l:T '위'}" Tag="Top" Click="OnTabPlacementMenu"
+                                    IsChecked="{Binding PlacementTarget.Tag.TabPlacement, RelativeSource={RelativeSource AncestorType=ContextMenu}, Mode=OneWay, Converter={x:Static views:FilePane.PlacementIs}, ConverterParameter=Top}" />
+                          <MenuItem Header="{l:T '왼쪽'}" Tag="Left" Click="OnTabPlacementMenu"
+                                    IsChecked="{Binding PlacementTarget.Tag.TabPlacement, RelativeSource={RelativeSource AncestorType=ContextMenu}, Mode=OneWay, Converter={x:Static views:FilePane.PlacementIs}, ConverterParameter=Left}" />
+                          <MenuItem Header="{l:T '오른쪽'}" Tag="Right" Click="OnTabPlacementMenu"
+                                    IsChecked="{Binding PlacementTarget.Tag.TabPlacement, RelativeSource={RelativeSource AncestorType=ContextMenu}, Mode=OneWay, Converter={x:Static views:FilePane.PlacementIs}, ConverterParameter=Right}" />
+                        </MenuItem>
+                      </ContextMenu>
+                    </Border.ContextMenu>
+                    <Grid>
+                      <Rectangle x:Name="ActiveLine" Height="3" VerticalAlignment="Top" Margin="-8,0,0,0" RadiusX="1" RadiusY="1"
+                                 Fill="{DynamicResource Brush.Accent}" Visibility="Collapsed" />
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.SmallIcon}" Content="&#xE711;" Opacity="0.7"
+                                ToolTip="{l:T '탭 닫기 (Ctrl+W)'}" CommandParameter="{Binding}"
+                                Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                        <TextBlock x:Name="TabTitle" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Margin="0,0,6,0" Foreground="{DynamicResource Brush.TextSecondary}" />
+                      </DockPanel>
+                    </Grid>
+                  </Border>
+                  <DataTemplate.Triggers>
+                    <!-- 세로 탭(왼쪽·오른쪽 표시줄): 칸 너비를 채우고 강조 선을 바깥쪽 세로선으로 -->
+                    <DataTrigger Binding="{Binding DataContext.IsVerticalTabs, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                      <Setter TargetName="TabBd" Property="Margin" Value="0,0,0,2" />
+                      <Setter TargetName="TabBd" Property="MinWidth" Value="0" />
+                      <Setter TargetName="TabBd" Property="MaxWidth" Value="{x:Static sys:Double.PositiveInfinity}" />
+                      <Setter TargetName="TabBd" Property="CornerRadius" Value="6" />
+                      <Setter TargetName="ActiveLine" Property="Height" Value="Auto" />
+                      <Setter TargetName="ActiveLine" Property="Width" Value="3" />
+                      <Setter TargetName="ActiveLine" Property="VerticalAlignment" Value="Stretch" />
+                      <Setter TargetName="ActiveLine" Property="HorizontalAlignment" Value="Left" />
+                      <Setter TargetName="ActiveLine" Property="Margin" Value="-10,6,0,6" />
+                    </DataTrigger>
+                    <Trigger SourceName="TabBd" Property="IsMouseOver" Value="True">
+                      <Setter TargetName="TabBd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                    </Trigger>
+                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                      <Setter TargetName="TabBd" Property="Background" Value="{DynamicResource Brush.SurfaceBg}" />
+                      <Setter TargetName="TabTitle" Property="Foreground" Value="{DynamicResource Brush.Text}" />
+                    </DataTrigger>
+                    <MultiDataTrigger>
+                      <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsActive}" Value="True" />
+                        <Condition Binding="{Binding DataContext.IsActive, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                      </MultiDataTrigger.Conditions>
+                      <!-- 선택된 창의 활성 탭: 포인트 색 배경 + 굵은 글자 + 강조 선 (한 창 모드에서도 같다) -->
+                      <Setter TargetName="ActiveLine" Property="Visibility" Value="Visible" />
+                      <Setter TargetName="TabBd" Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+                      <Setter TargetName="TabTitle" Property="FontWeight" Value="SemiBold" />
+                    </MultiDataTrigger>
+                  </DataTemplate.Triggers>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button x:Name="AddTabButton" Style="{StaticResource Button.Icon}" Content="&#xE710;" FontSize="12" Height="28" Margin="2,6,0,0"
+                    HorizontalAlignment="Left" Command="{Binding AddTabCommand}" ToolTip="{l:T '새 탭 (Ctrl+T)'}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+      <!-- 선택된 창 표시: 탭 표시줄과 목록 사이의 포인트 색 선 -->
+      <Rectangle x:Name="ActivePaneLine" Height="2" VerticalAlignment="Bottom" Fill="{DynamicResource Brush.Accent}" IsHitTestVisible="False"
+                 Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}" />
+    </Grid>
 
-    <!-- ── 탭 표시줄 ───────────────────────────────────────────── -->
-    <Border Grid.Row="0" Background="{DynamicResource Brush.WindowBg}" Padding="6,0,0,0" Style="{StaticResource DimWhenInactive}">
-      <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <!-- ── 탐색 줄 ─────────────────────────────────────────────── -->
+      <Grid Grid.Row="0" Margin="6,6,8,6" Style="{StaticResource DimWhenInactive}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="2*" />
+          <!-- 검색란: 좁은 창(세로 탭·두 창)에서는 주소 표시줄에 자리를 내준다 -->
+          <ColumnDefinition Width="*" MinWidth="110" MaxWidth="210" />
+        </Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal">
-          <ItemsControl ItemsSource="{Binding Tabs}" Focusable="False">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="{x:Type vm:TabViewModel}">
-                <Border x:Name="TabBd" Height="30" Margin="0,6,2,0" Padding="12,0,4,0" CornerRadius="6,6,0,0"
-                        Background="Transparent" MinWidth="110" MaxWidth="220" ToolTip="{Binding Path}"
-                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                  <Border.InputBindings>
-                    <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding}"
-                                  Command="{Binding DataContext.ActivateTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                    <MouseBinding MouseAction="MiddleClick" CommandParameter="{Binding}"
-                                  Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                  </Border.InputBindings>
-                  <Border.ContextMenu>
-                    <ContextMenu>
-                      <MenuItem Header="{l:T '탭 닫기'}" CommandParameter="{Binding}"
-                                Command="{Binding PlacementTarget.Tag.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                      <MenuItem Header="{l:T '다른 탭 모두 닫기'}" CommandParameter="{Binding}"
-                                Command="{Binding PlacementTarget.Tag.CloseOtherTabsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    </ContextMenu>
-                  </Border.ContextMenu>
-                  <Grid>
-                    <Rectangle x:Name="ActiveLine" Height="3" VerticalAlignment="Top" Margin="-8,0,0,0" RadiusX="1" RadiusY="1"
-                               Fill="{DynamicResource Brush.Accent}" Visibility="Collapsed" />
-                    <DockPanel>
-                      <Button DockPanel.Dock="Right" Style="{StaticResource Button.SmallIcon}" Content="&#xE711;" Opacity="0.7"
-                              ToolTip="{l:T '탭 닫기 (Ctrl+W)'}" CommandParameter="{Binding}"
-                              Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                      <TextBlock x:Name="TabTitle" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                 Margin="0,0,6,0" Foreground="{DynamicResource Brush.TextSecondary}" />
-                    </DockPanel>
-                  </Grid>
-                </Border>
-                <DataTemplate.Triggers>
-                  <Trigger SourceName="TabBd" Property="IsMouseOver" Value="True">
-                    <Setter TargetName="TabBd" Property="Background" Value="{DynamicResource Brush.Hover}" />
-                  </Trigger>
-                  <DataTrigger Binding="{Binding IsActive}" Value="True">
-                    <Setter TargetName="TabBd" Property="Background" Value="{DynamicResource Brush.SurfaceBg}" />
-                    <Setter TargetName="TabTitle" Property="Foreground" Value="{DynamicResource Brush.Text}" />
-                  </DataTrigger>
-                  <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                      <Condition Binding="{Binding IsActive}" Value="True" />
-                      <Condition Binding="{Binding DataContext.IsActive, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
-                    </MultiDataTrigger.Conditions>
-                    <!-- 선택된 창의 활성 탭: 포인트 색 배경 + 굵은 글자 + 위쪽 선 (한 창 모드에서도 같다) -->
-                    <Setter TargetName="ActiveLine" Property="Visibility" Value="Visible" />
-                    <Setter TargetName="TabBd" Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-                    <Setter TargetName="TabTitle" Property="FontWeight" Value="SemiBold" />
-                  </MultiDataTrigger>
-                </DataTemplate.Triggers>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Button Style="{StaticResource Button.Icon}" Content="&#xE710;" FontSize="12" Height="28" Margin="2,6,0,0"
-                  Command="{Binding AddTabCommand}" ToolTip="{l:T '새 탭 (Ctrl+T)'}" />
+          <Button Style="{StaticResource Button.Icon}" Content="&#xE72B;" Click="OnBack" ToolTip="{l:T '뒤로 (Alt+←)'}"
+                  IsEnabled="{Binding ActiveTab.CanGoBack}" />
+          <Button Style="{StaticResource Button.Icon}" Content="&#xE72A;" Click="OnForward" ToolTip="{l:T '앞으로 (Alt+→)'}"
+                  IsEnabled="{Binding ActiveTab.CanGoForward}" />
+          <Button Style="{StaticResource Button.Icon}" Content="&#xE74A;" Click="OnUp" ToolTip="{l:T '상위 폴더 (Alt+↑)'}"
+                  IsEnabled="{Binding ActiveTab.CanGoUp}" />
+          <Button Style="{StaticResource Button.Icon}" Content="&#xE72C;" Click="OnRefresh" ToolTip="{l:T '새로 고침 (F5)'}" />
         </StackPanel>
-      </ScrollViewer>
-    </Border>
-    <!-- 선택된 창 표시: 탭 표시줄 아래 포인트 색 선 -->
-    <Rectangle Grid.Row="0" Height="2" VerticalAlignment="Bottom" Fill="{DynamicResource Brush.Accent}" IsHitTestVisible="False"
-               Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}" />
+        <views:AddressBar x:Name="Address" AutomationProperties.AutomationId="Address" Grid.Column="1" Margin="4,0,6,0" DataContext="{Binding ActiveTab}" />
+        <Grid Grid.Column="2">
+          <TextBox x:Name="SearchBox" Padding="26,4,30,4"
+                   Text="{Binding ActiveTab.SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}"
+                   PreviewKeyDown="OnSearchKeyDown" />
+          <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" FontSize="12" HorizontalAlignment="Left" Margin="9,0,0,0"
+                     Foreground="{DynamicResource Brush.TextSecondary}" IsHitTestVisible="False" />
+          <TextBlock Text="{l:T '검색'}" Margin="27,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                     Foreground="{DynamicResource Brush.TextDisabled}"
+                     Visibility="{Binding ActiveTab.SearchText, Converter={StaticResource NullToVisInv}}" />
+          <ToggleButton Style="{StaticResource Button.SmallIcon}" Content="&#xE8B7;" FontSize="11" Width="24" Height="22"
+                        HorizontalAlignment="Right" Margin="0,0,4,0" Focusable="False"
+                        IsChecked="{Binding ActiveTab.SearchSubfolders}"
+                        ToolTip="{l:T '하위 폴더까지 검색 (검색란에서 Enter)'}" />
+        </Grid>
+      </Grid>
 
-    <!-- ── 탐색 줄 ─────────────────────────────────────────────── -->
-    <Grid Grid.Row="1" Margin="6,6,8,6" Style="{StaticResource DimWhenInactive}">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="Auto" />
-      </Grid.ColumnDefinitions>
-      <StackPanel Orientation="Horizontal">
-        <Button Style="{StaticResource Button.Icon}" Content="&#xE72B;" Click="OnBack" ToolTip="{l:T '뒤로 (Alt+←)'}"
-                IsEnabled="{Binding ActiveTab.CanGoBack}" />
-        <Button Style="{StaticResource Button.Icon}" Content="&#xE72A;" Click="OnForward" ToolTip="{l:T '앞으로 (Alt+→)'}"
-                IsEnabled="{Binding ActiveTab.CanGoForward}" />
-        <Button Style="{StaticResource Button.Icon}" Content="&#xE74A;" Click="OnUp" ToolTip="{l:T '상위 폴더 (Alt+↑)'}"
-                IsEnabled="{Binding ActiveTab.CanGoUp}" />
-        <Button Style="{StaticResource Button.Icon}" Content="&#xE72C;" Click="OnRefresh" ToolTip="{l:T '새로 고침 (F5)'}" />
-      </StackPanel>
-      <views:AddressBar x:Name="Address" AutomationProperties.AutomationId="Address" Grid.Column="1" Margin="4,0,6,0" DataContext="{Binding ActiveTab}" />
-      <Grid Grid.Column="2" Width="210">
-        <TextBox x:Name="SearchBox" Padding="26,4,30,4"
-                 Text="{Binding ActiveTab.SearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}"
-                 PreviewKeyDown="OnSearchKeyDown" />
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" FontSize="12" HorizontalAlignment="Left" Margin="9,0,0,0"
-                   Foreground="{DynamicResource Brush.TextSecondary}" IsHitTestVisible="False" />
-        <TextBlock Text="{l:T '검색'}" Margin="27,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
-                   Foreground="{DynamicResource Brush.TextDisabled}"
-                   Visibility="{Binding ActiveTab.SearchText, Converter={StaticResource NullToVisInv}}" />
-        <ToggleButton Style="{StaticResource Button.SmallIcon}" Content="&#xE8B7;" FontSize="11" Width="24" Height="22"
-                      HorizontalAlignment="Right" Margin="0,0,4,0" Focusable="False"
-                      IsChecked="{Binding ActiveTab.SearchSubfolders}"
-                      ToolTip="{l:T '하위 폴더까지 검색 (검색란에서 Enter)'}" />
+      <!-- ── 파일 목록 ───────────────────────────────────────────── -->
+      <Grid Grid.Row="1">
+        <views:FileListView x:Name="List" AutomationProperties.AutomationId="FileList" Style="{StaticResource ListView.Files}"
+                            ItemsSource="{Binding ActiveTab.Items}"
+                            TextSearch.TextPath="Name"
+                            AllowDrop="True"
+                            SelectionChanged="OnSelectionChanged"
+                            PreviewMouseLeftButtonDown="OnListMouseDown"
+                            PreviewMouseLeftButtonUp="OnListMouseUp"
+                            LostMouseCapture="OnListLostMouseCapture"
+                            PreviewMouseMove="OnListMouseMove"
+                            PreviewMouseRightButtonDown="OnListRightMouseDown"
+                            MouseRightButtonUp="OnListRightMouseUp"
+                            MouseDown="OnListMiddleMouseDown"
+                            DragOver="OnDragOver"
+                            DragEnter="OnDragOver"
+                            Drop="OnDrop"
+                            PreviewMouseWheel="OnListMouseWheel"
+                            GridViewColumnHeader.Click="OnHeaderClick">
+          <ListView.View>
+            <GridView AllowsColumnReorder="False">
+              <GridViewColumn Width="340">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Tag="Name">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="{l:T '이름'}" />
+                      <TextBlock x:Name="SortName" Style="{StaticResource Glyph}" FontSize="8" Margin="6,0,0,0" />
+                    </StackPanel>
+                  </GridViewColumnHeader>
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                  <DataTemplate DataType="{x:Type vm:FileItemViewModel}">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <!-- Tag="DragHandle": 이름(아이콘·글자) 위에서 끌면 파일 끌어서 놓기, 그 밖에서 끌면 영역 선택 -->
+                      <Image Source="{Binding Icon}" Width="16" Height="16" Margin="2,0,8,0" VerticalAlignment="Center"
+                             RenderOptions.BitmapScalingMode="HighQuality" Tag="DragHandle" />
+                      <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                 HorizontalAlignment="Left" Tag="DragHandle"
+                                 Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisInv}}" />
+                      <TextBox Grid.Column="1" Padding="3,1" Margin="-4,0,0,0"
+                               Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                               Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}"
+                               IsVisibleChanged="OnRenameBoxVisibleChanged"
+                               PreviewKeyDown="OnRenameKeyDown"
+                               LostKeyboardFocus="OnRenameLostFocus" />
+                      <Ellipse Grid.Column="2" Width="6" Height="6" Margin="6,0,0,0" Fill="{DynamicResource Brush.Newer}"
+                               ToolTip="{l:T '이쪽이 더 최신입니다'}" Visibility="{Binding IsNewer, Converter={StaticResource BoolToVis}}" />
+                    </Grid>
+                  </DataTemplate>
+                </GridViewColumn.CellTemplate>
+              </GridViewColumn>
+              <GridViewColumn Width="140">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Tag="Modified">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="{l:T '수정한 날짜'}" />
+                      <TextBlock x:Name="SortModified" Style="{StaticResource Glyph}" FontSize="8" Margin="6,0,0,0" />
+                    </StackPanel>
+                  </GridViewColumnHeader>
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                  <DataTemplate DataType="{x:Type vm:FileItemViewModel}">
+                    <TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource Brush.TextSecondary}" />
+                  </DataTemplate>
+                </GridViewColumn.CellTemplate>
+              </GridViewColumn>
+              <GridViewColumn Width="130">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Tag="Type">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="{l:T '유형'}" />
+                      <TextBlock x:Name="SortType" Style="{StaticResource Glyph}" FontSize="8" Margin="6,0,0,0" />
+                    </StackPanel>
+                  </GridViewColumnHeader>
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                  <DataTemplate DataType="{x:Type vm:FileItemViewModel}">
+                    <TextBlock Text="{Binding TypeText}" Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
+                  </DataTemplate>
+                </GridViewColumn.CellTemplate>
+              </GridViewColumn>
+              <GridViewColumn Width="100">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Tag="Size" HorizontalContentAlignment="Right">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock x:Name="SortSize" Style="{StaticResource Glyph}" FontSize="8" Margin="0,0,6,0" />
+                      <TextBlock Text="{l:T '크기'}" />
+                    </StackPanel>
+                  </GridViewColumnHeader>
+                </GridViewColumn.Header>
+                <GridViewColumn.CellTemplate>
+                  <DataTemplate DataType="{x:Type vm:FileItemViewModel}">
+                    <TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" Foreground="{DynamicResource Brush.TextSecondary}" />
+                  </DataTemplate>
+                </GridViewColumn.CellTemplate>
+              </GridViewColumn>
+            </GridView>
+          </ListView.View>
+        </views:FileListView>
+
+        <!-- 마우스 끌기 영역 선택 사각형 -->
+        <Canvas IsHitTestVisible="False" ClipToBounds="True">
+          <Rectangle x:Name="Marquee" Visibility="Collapsed" Stroke="{DynamicResource Brush.Accent}" StrokeThickness="1"
+                     Fill="{DynamicResource Brush.AccentSubtle}" Opacity="0.7" />
+        </Canvas>
+
+        <!-- 로딩 표시 (상단 얇은 선) -->
+        <Rectangle Height="2" VerticalAlignment="Top" Fill="{DynamicResource Brush.Accent}" Opacity="0.7" IsHitTestVisible="False"
+                   Visibility="{Binding ActiveTab.IsBusy, Converter={StaticResource BoolToVis}}" />
+
+        <TextBlock Text="{Binding ActiveTab.Error}" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap"
+                   HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24,64,24,0" TextAlignment="Center"
+                   Visibility="{Binding ActiveTab.Error, Converter={StaticResource NullToVis}}" />
+
+        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,64,0,0" IsHitTestVisible="False">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Secondary}">
+              <Setter Property="Visibility" Value="Collapsed" />
+              <Setter Property="Text" Value="{Binding ActiveTab.EmptyText}" />
+              <Style.Triggers>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding ActiveTab.Items.Count}" Value="0" />
+                    <Condition Binding="{Binding ActiveTab.IsBusy}" Value="False" />
+                    <Condition Binding="{Binding ActiveTab.Error}" Value="{x:Null}" />
+                  </MultiDataTrigger.Conditions>
+                  <Setter Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
       </Grid>
     </Grid>
-
-    <!-- ── 파일 목록 ───────────────────────────────────────────── -->
-    <Grid Grid.Row="2">
-      <views:FileListView x:Name="List" AutomationProperties.AutomationId="FileList" Style="{StaticResource ListView.Files}"
-                          ItemsSource="{Binding ActiveTab.Items}"
-                          TextSearch.TextPath="Name"
-                          AllowDrop="True"
-                          SelectionChanged="OnSelectionChanged"
-                          PreviewMouseLeftButtonDown="OnListMouseDown"
-                          PreviewMouseLeftButtonUp="OnListMouseUp"
-                          LostMouseCapture="OnListLostMouseCapture"
-                          PreviewMouseMove="OnListMouseMove"
-                          PreviewMouseRightButtonDown="OnListRightMouseDown"
-                          MouseRightButtonUp="OnListRightMouseUp"
-                          MouseDown="OnListMiddleMouseDown"
-                          DragOver="OnDragOver"
-                          DragEnter="OnDragOver"
-                          Drop="OnDrop"
-                          PreviewMouseWheel="OnListMouseWheel"
-                          GridViewColumnHeader.Click="OnHeaderClick">
-        <ListView.View>
-          <GridView AllowsColumnReorder="False">
-            <GridViewColumn Width="340">
-              <GridViewColumn.Header>
-                <GridViewColumnHeader Tag="Name">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{l:T '이름'}" />
-                    <TextBlock x:Name="SortName" Style="{StaticResource Glyph}" FontSize="8" Margin="6,0,0,0" />
-                  </StackPanel>
-                </GridViewColumnHeader>
-              </GridViewColumn.Header>
-              <GridViewColumn.CellTemplate>
-                <DataTemplate DataType="{x:Type vm:FileItemViewModel}">
-                  <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <!-- Tag="DragHandle": 이름(아이콘·글자) 위에서 끌면 파일 끌어서 놓기, 그 밖에서 끌면 영역 선택 -->
-                    <Image Source="{Binding Icon}" Width="16" Height="16" Margin="2,0,8,0" VerticalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="HighQuality" Tag="DragHandle" />
-                    <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                               HorizontalAlignment="Left" Tag="DragHandle"
-                               Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisInv}}" />
-                    <TextBox Grid.Column="1" Padding="3,1" Margin="-4,0,0,0"
-                             Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
-                             Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}"
-                             IsVisibleChanged="OnRenameBoxVisibleChanged"
-                             PreviewKeyDown="OnRenameKeyDown"
-                             LostKeyboardFocus="OnRenameLostFocus" />
-                    <Ellipse Grid.Column="2" Width="6" Height="6" Margin="6,0,0,0" Fill="{DynamicResource Brush.Newer}"
-                             ToolTip="{l:T '이쪽이 더 최신입니다'}" Visibility="{Binding IsNewer, Converter={StaticResource BoolToVis}}" />
-                  </Grid>
-                </DataTemplate>
-              </GridViewColumn.CellTemplate>
-            </GridViewColumn>
-            <GridViewColumn Width="140">
-              <GridViewColumn.Header>
-                <GridViewColumnHeader Tag="Modified">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{l:T '수정한 날짜'}" />
-                    <TextBlock x:Name="SortModified" Style="{StaticResource Glyph}" FontSize="8" Margin="6,0,0,0" />
-                  </StackPanel>
-                </GridViewColumnHeader>
-              </GridViewColumn.Header>
-              <GridViewColumn.CellTemplate>
-                <DataTemplate DataType="{x:Type vm:FileItemViewModel}">
-                  <TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource Brush.TextSecondary}" />
-                </DataTemplate>
-              </GridViewColumn.CellTemplate>
-            </GridViewColumn>
-            <GridViewColumn Width="130">
-              <GridViewColumn.Header>
-                <GridViewColumnHeader Tag="Type">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{l:T '유형'}" />
-                    <TextBlock x:Name="SortType" Style="{StaticResource Glyph}" FontSize="8" Margin="6,0,0,0" />
-                  </StackPanel>
-                </GridViewColumnHeader>
-              </GridViewColumn.Header>
-              <GridViewColumn.CellTemplate>
-                <DataTemplate DataType="{x:Type vm:FileItemViewModel}">
-                  <TextBlock Text="{Binding TypeText}" Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
-                </DataTemplate>
-              </GridViewColumn.CellTemplate>
-            </GridViewColumn>
-            <GridViewColumn Width="100">
-              <GridViewColumn.Header>
-                <GridViewColumnHeader Tag="Size" HorizontalContentAlignment="Right">
-                  <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="SortSize" Style="{StaticResource Glyph}" FontSize="8" Margin="0,0,6,0" />
-                    <TextBlock Text="{l:T '크기'}" />
-                  </StackPanel>
-                </GridViewColumnHeader>
-              </GridViewColumn.Header>
-              <GridViewColumn.CellTemplate>
-                <DataTemplate DataType="{x:Type vm:FileItemViewModel}">
-                  <TextBlock Text="{Binding SizeText}" HorizontalAlignment="Right" Foreground="{DynamicResource Brush.TextSecondary}" />
-                </DataTemplate>
-              </GridViewColumn.CellTemplate>
-            </GridViewColumn>
-          </GridView>
-        </ListView.View>
-      </views:FileListView>
-
-      <!-- 마우스 끌기 영역 선택 사각형 -->
-      <Canvas IsHitTestVisible="False" ClipToBounds="True">
-        <Rectangle x:Name="Marquee" Visibility="Collapsed" Stroke="{DynamicResource Brush.Accent}" StrokeThickness="1"
-                   Fill="{DynamicResource Brush.AccentSubtle}" Opacity="0.7" />
-      </Canvas>
-
-      <!-- 로딩 표시 (상단 얇은 선) -->
-      <Rectangle Height="2" VerticalAlignment="Top" Fill="{DynamicResource Brush.Accent}" Opacity="0.7" IsHitTestVisible="False"
-                 Visibility="{Binding ActiveTab.IsBusy, Converter={StaticResource BoolToVis}}" />
-
-      <TextBlock Text="{Binding ActiveTab.Error}" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap"
-                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="24,64,24,0" TextAlignment="Center"
-                 Visibility="{Binding ActiveTab.Error, Converter={StaticResource NullToVis}}" />
-
-      <TextBlock HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,64,0,0" IsHitTestVisible="False">
-        <TextBlock.Style>
-          <Style TargetType="TextBlock" BasedOn="{StaticResource Text.Secondary}">
-            <Setter Property="Visibility" Value="Collapsed" />
-            <Setter Property="Text" Value="{Binding ActiveTab.EmptyText}" />
-            <Style.Triggers>
-              <MultiDataTrigger>
-                <MultiDataTrigger.Conditions>
-                  <Condition Binding="{Binding ActiveTab.Items.Count}" Value="0" />
-                  <Condition Binding="{Binding ActiveTab.IsBusy}" Value="False" />
-                  <Condition Binding="{Binding ActiveTab.Error}" Value="{x:Null}" />
-                </MultiDataTrigger.Conditions>
-                <Setter Property="Visibility" Value="Visible" />
-              </MultiDataTrigger>
-            </Style.Triggers>
-          </Style>
-        </TextBlock.Style>
-      </TextBlock>
-    </Grid>
-  </Grid>
+  </DockPanel>
 </UserControl>

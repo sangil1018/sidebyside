@@ -59,3 +59,15 @@ public sealed class NegateConverter : IValueConverter
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => value is double d ? -d : 0d;
 }
+
+/// <summary>코드에서 만드는 단방향 변환기 (값, 매개변수 → 결과).</summary>
+public sealed class FuncConverter(Func<object?, object?, object?> convert) : IValueConverter
+{
+    public FuncConverter(Func<object?, object?> convert) : this((v, _) => convert(v))
+    {
+    }
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => convert(value, parameter);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}

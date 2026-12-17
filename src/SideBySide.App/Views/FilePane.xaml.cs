@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using SideBySide.App.Commands;
@@ -135,11 +136,13 @@ public partial class FilePane : UserControl
         _pane = pane;
         if (_pane is not null) _pane.PropertyChanged += OnPanePropertyChanged;
         AttachTab(_pane?.ActiveTab);
+        ApplyTabPlacement();
     }
 
     private void OnPanePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(PaneViewModel.ActiveTab)) AttachTab(_pane?.ActiveTab);
+        else if (e.PropertyName == nameof(PaneViewModel.TabPlacement)) ApplyTabPlacement();
     }
 
     private void AttachTab(TabViewModel? tab)
@@ -702,5 +705,137 @@ public partial class FilePane : UserControl
         if (!item.IsEditing || Main is null || _tab is null) return;
         _ = Main.CommitRenameAsync(_tab, item, text);
         FocusList();
+    }
+
+    // ── 탭 표시줄 위치 ──────────────────────────────────────────────
+
+    /// <summary>세로 탭 표시줄 너비.</summary>
+    private const double VerticalTabBarWidth = 190;
+
+    /// <summary>세로 탭이면 탭 목록을 위아래로 쌓는다 (ItemsPanel용).</summary>
+    public static readonly IValueConverter TabOrientation = new FuncConverter(v => v is true ? Orientation.Vertical : Orientation.Horizontal);
+
+    /// <summary>탭 위치 메뉴의 체크 표시: 값이 매개변수(Top/Left/Right)와 같은지.</summary>
+    public static readonly IValueConverter PlacementIs = new FuncConverter((v, p) => v is TabPlacement t && t.ToString() == p as string);
+
+    /// <summary>지금 탭 표시줄이 붙은 쪽 (테스트·자동화 확인용).</summary>
+    public Dock TabBarDock => DockPanel.GetDock(TabBar);
+
+    private void ApplyTabPlacement()
+    {
+        var placement = _pane?.TabPlacement ?? TabPlacement.Top;
+        var vertical = placement != TabPlacement.Top;
+        DockPanel.SetDock(TabBar, placement switch
+        {
+            TabPlacement.Left => Dock.Left,
+            TabPlacement.Right => Dock.Right,
+            _ => Dock.Top,
+        });
+
+        TabBar.Height = vertical ? double.NaN : 36;
+        TabBar.Width = vertical ? VerticalTabBarWidth : double.NaN;
+        TabBarBorder.Padding = vertical ? new Thickness(6, 6, 6, 0) : new Thickness(6, 0, 0, 0);
+        TabScroll.HorizontalScrollBarVisibility = vertical ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
+        TabScroll.VerticalScrollBarVisibility = vertical ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        TabStack.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
+        AddTabButton.Margin = vertical ? new Thickness(0, 2, 0, 6) : new Thickness(2, 6, 0, 0);
+
+        // 선택된 창 표시 선: 탭 표시줄과 목록 사이 (위 = 아래 가장자리, 왼쪽 = 오른쪽 가장자리, 오른쪽 = 왼쪽 가장자리)
+        ActivePaneLine.Width = vertical ? 2 : double.NaN;
+        ActivePaneLine.Height = vertical ? double.NaN : 2;
+        ActivePaneLine.VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Bottom;
+        ActivePaneLine.HorizontalAlignment = placement switch
+        {
+            TabPlacement.Left => HorizontalAlignment.Right,
+            TabPlacement.Right => HorizontalAlignment.Left,
+            _ => HorizontalAlignment.Stretch,
+        };
+    }
+
+    private void OnTabPlacementMenu(object sender, RoutedEventArgs e)
+    {
+        if (Main is not null && sender is MenuItem { Tag: string tag } && Enum.TryParse<TabPlacement>(tag, out var placement))
+            Main.TabPlacement = placement;
+    }
+
+    // ── 탭 끌어서 순서 바꾸기 ───────────────────────────────────────
+
+    private TabViewModel? _pressedTab;
+    private Point _tabPressPoint;
+    private bool _tabDragging;
+
+    private void OnTabMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _pressedTab = null;
+        if (e.OriginalSource is not DependencyObject source || VisualTree.FindAncestor<ButtonBase>(source, TabItems) is not null) return;
+        if (VisualTree.FindAncestor<ContentPresenter>(source, TabItems) is not { DataContext: TabViewModel tab }) return;
+        _pressedTab = tab;
+        _tabPressPoint = e.GetPosition(TabItems);
+    }
+
+    private void OnTabMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_pressedTab is null || _pane is null) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndTabDrag();
+            return;
+        }
+
+        var point = e.GetPosition(TabItems);
+        if (!_tabDragging)
+        {
+            var delta = point - _tabPressPoint;
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance
+                && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            _tabDragging = TabItems.CaptureMouse();
+            if (!_tabDragging) return;
+        }
+
+        var target = TabDropIndex(point);
+        if (target >= 0) _pane.MoveTab(_pressedTab, target);
+        e.Handled = true;
+    }
+
+    private void OnTabMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_tabDragging) e.Handled = true;
+        EndTabDrag();
+    }
+
+    private void OnTabLostCapture(object sender, MouseEventArgs e)
+    {
+        if (_tabDragging) EndTabDrag();
+    }
+
+    private void EndTabDrag()
+    {
+        var dragging = _tabDragging;
+        _tabDragging = false;
+        _pressedTab = null;
+        if (dragging && TabItems.IsMouseCaptured) TabItems.ReleaseMouseCapture();
+    }
+
+    /// <summary>
+    /// 끌고 있는 탭을 옮길 위치. 이웃 탭의 가운데를 넘어가야 자리를 바꾼다
+    /// (너비가 다른 탭끼리 자리를 바꾼 뒤 바로 되돌아가며 깜박이지 않게). 옮길 필요가 없으면 -1.
+    /// </summary>
+    private int TabDropIndex(Point point)
+    {
+        if (_pane is null || _pressedTab is null) return -1;
+        var vertical = _pane.IsVerticalTabs;
+        var current = _pane.Tabs.IndexOf(_pressedTab);
+        var position = vertical ? point.Y : point.X;
+        var result = -1;
+        for (int i = 0; i < _pane.Tabs.Count; i++)
+        {
+            if (i == current || TabItems.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container) continue;
+            var bounds = container.TransformToAncestor(TabItems).TransformBounds(new Rect(container.RenderSize));
+            var center = vertical ? bounds.Top + bounds.Height / 2 : bounds.Left + bounds.Width / 2;
+            if (i > current && position > center) result = i;               // 뒤쪽: 가장 먼 탭까지
+            else if (i < current && position < center && result < 0) result = i; // 앞쪽: 가장 앞 탭
+        }
+
+        return result;
     }
 }

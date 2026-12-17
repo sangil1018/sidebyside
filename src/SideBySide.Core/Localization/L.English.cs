@@ -236,6 +236,7 @@ public static partial class L
         ["완료"] = "Done",
         ["왼쪽"] = "Left",
         ["위"] = "Top",
+        ["탭 위치"] = "Tab position",
         ["두 창 사이 전환"] = "Switch between panes",
         ["왼쪽으로 이동"] = "Move left",
         ["이름 바꾸기…"] = "Rename…",

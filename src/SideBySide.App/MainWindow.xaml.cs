@@ -463,6 +463,17 @@ public partial class MainWindow : Window
             menu.Items.Add(MenuItemFor(id, ViewModel.ViewMode == mode ? "\uE73E" : string.Empty));
         }
 
+        // 탭 표시줄 위치 (두 창 공통)
+        menu.Items.Add(new Separator());
+        var placement = new MenuItem { Header = L.T("탭 위치") };
+        foreach (var (value, text) in new[] { (TabPlacement.Top, L.T("위")), (TabPlacement.Left, L.T("왼쪽")), (TabPlacement.Right, L.T("오른쪽")) })
+        {
+            var item = new MenuItem { Header = text, IsChecked = ViewModel.TabPlacement == value };
+            item.Click += (_, _) => ViewModel.TabPlacement = value;
+            placement.Items.Add(item);
+        }
+
+        menu.Items.Add(placement);
         menu.IsOpen = true;
     }
 

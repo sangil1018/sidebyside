@@ -51,6 +51,10 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsVerticalDual))]
     private bool _isVerticalSplit;
 
+    /// <summary>탭 표시줄 위치 (위·왼쪽·오른쪽). 두 창에 함께 적용한다.</summary>
+    [ObservableProperty]
+    private TabPlacement _tabPlacement;
+
     /// <summary>두 창을 서로 비교. 켜면 두 창이 자동으로 켜지고, 두 창을 끄면 비교도 꺼진다.</summary>
     [ObservableProperty]
     private bool _isCompareMode;
@@ -133,6 +137,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         _isDualPane = s.DualPane;
         _isVerticalSplit = s.VerticalSplit;
+        _tabPlacement = s.TabPlacement;
+        Left.TabPlacement = Right.TabPlacement = _tabPlacement;
         PaneNames.IsVertical = _isVerticalSplit;
         _isCompareMode = s.DualPane && s.CompareMode;
         _showPreview = s.ShowPreview;
@@ -308,6 +314,7 @@ public sealed partial class MainViewModel : ObservableObject
         s.DualPane = IsDualPane;
         s.CompareMode = IsCompareMode;
         s.VerticalSplit = IsVerticalSplit;
+        s.TabPlacement = TabPlacement;
         s.ShowPreview = ShowPreview;
         s.ShowSidebar = ShowSidebar;
         s.ViewMode = ViewMode;
@@ -601,6 +608,12 @@ public sealed partial class MainViewModel : ObservableObject
         }, DispatcherPriority.Input);
 
     partial void OnIsVerticalSplitChanged(bool value) => PaneNames.IsVertical = value;
+
+    partial void OnTabPlacementChanged(TabPlacement value)
+    {
+        Left.TabPlacement = Right.TabPlacement = value;
+        _ctx.Settings.TabPlacement = value;
+    }
 
     /// <summary>두 창 비교 켜기/끄기. 두 창이 꺼져 있으면 함께 켠다.</summary>
     private void ToggleCompare()

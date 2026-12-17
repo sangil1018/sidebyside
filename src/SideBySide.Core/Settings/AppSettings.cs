@@ -36,6 +36,14 @@ public enum OpenShortcut
     WinShiftE,
 }
 
+/// <summary>탭 표시줄 위치: 창 위쪽(가로로 나열) 또는 왼쪽·오른쪽(세로로 나열).</summary>
+public enum TabPlacement
+{
+    Top,
+    Left,
+    Right,
+}
+
 /// <summary>파일 목록 보기 방식. 비교 모드는 항상 자세히 보기.</summary>
 public enum ViewMode
 {
@@ -95,6 +103,9 @@ public sealed class AppSettings
 
     /// <summary>두 창 배치: false면 가로 모드(좌우), true면 세로 모드(위아래). 모든 Space에 공통이다.</summary>
     public bool VerticalSplit { get; set; }
+
+    /// <summary>탭 표시줄 위치. 두 창·모든 Space에 공통이다.</summary>
+    public TabPlacement TabPlacement { get; set; } = TabPlacement.Top;
 
     public bool ShowHidden { get; set; }
 
