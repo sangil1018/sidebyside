@@ -181,7 +181,9 @@ internal sealed class AppHarness : IDisposable
     public MainViewModel Vm => Window.ViewModel;
 
     /// <param name="configure">시작 설정 (창 구성·탭 경로·비교 옵션·모듈 켜기 등).</param>
-    public static async Task<AppHarness> StartAsync(Action<AppSettings>? configure = null, IReadOnlyList<string>? args = null)
+    /// <param name="services">서비스 바꿔 끼우기 (예: Windows 우클릭 메뉴 대신 가짜).</param>
+    public static async Task<AppHarness> StartAsync(Action<AppSettings>? configure = null, IReadOnlyList<string>? args = null,
+        Action<IServiceCollection>? services = null)
     {
         var dataDir = Path.Combine(Path.GetTempPath(), "sidebyside-scenario-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dataDir);
@@ -192,19 +194,23 @@ internal sealed class AppHarness : IDisposable
         new JsonSettingsStore(AppPaths.SettingsFile).Save(initial);
 
         var dialogs = new FakeDialogs();
-        var services = App.App.ConfigureServices(s => s.AddSingleton<IDialogService>(dialogs));
-        var settings = services.GetRequiredService<AppSettings>();
+        var provider = App.App.ConfigureServices(s =>
+        {
+            s.AddSingleton<IDialogService>(dialogs);
+            services?.Invoke(s);
+        });
+        var settings = provider.GetRequiredService<AppSettings>();
         L.Use(settings.Language);
         CommandRegistry.ApplyOverrides(settings.KeyBindings);
-        var theme = services.GetRequiredService<ThemeManager>();
+        var theme = provider.GetRequiredService<ThemeManager>();
         theme.Accent = settings.AccentColor;
         theme.Apply(settings.Theme);
 
-        var window = services.GetRequiredService<MainWindow>();
+        var window = provider.GetRequiredService<MainWindow>();
         Application.Current.MainWindow = window;
         window.Show();
         await window.ViewModel.InitializeAsync(args ?? []);
-        return new AppHarness(dataDir, dialogs, services, window);
+        return new AppHarness(dataDir, dialogs, provider, window);
     }
 
     public void Execute(string commandId) => Vm.Commands.Execute(commandId);

@@ -1363,11 +1363,25 @@ public sealed partial class MainViewModel : ObservableObject
     private static bool IsOnDrive(string path, string root)
         => path.Length > 0 && string.Equals(Path.GetPathRoot(path), root, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 앱이 직접 처리하는 셸 동사. 우클릭 메뉴는 폴더 창(셸 사이트) 없이 띄우므로, 셸에 맡기면
+    /// 새로 만든 항목을 고르고 이름을 바꾸는 단계가 동작하지 않는다 (새로 만들기 → 폴더가 오류를 내거나 이름 바꾸기가 시작되지 않음).
+    /// </summary>
     private bool HandleShellVerb(string verb)
     {
-        if (!verb.Equals("rename", StringComparison.OrdinalIgnoreCase)) return false;
-        Rename();
-        return true;
+        if (verb.Equals("rename", StringComparison.OrdinalIgnoreCase))
+        {
+            Rename();
+            return true;
+        }
+
+        if (verb.Equals("NewFolder", StringComparison.OrdinalIgnoreCase))
+        {
+            CreateNew(folder: true);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>셸 호출 실패를 오류 대화상자로.</summary>
