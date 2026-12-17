@@ -62,6 +62,17 @@ public static class ModuleCatalog
         },
         new()
         {
+            Id = CleanerId,
+            Title = L.T("클리너"),
+            Description = L.T("휴지통 항목을 보고 복원·영구 삭제하고, 설치된 프로그램을 제거한 뒤 남은 폴더·레지스트리 항목까지 정리합니다. 빠른 실행의 '휴지통'을 누르면 열립니다."),
+            Glyph = Glyphs.Cleaner,
+            DefaultOpenMode = ModuleOpenMode.Window,
+            UsesElevation = true,
+            Create = CreateSystemCleaner,
+            ElevatedOperations = new Dictionary<string, Func<string, string>> { ["cleaner.leftovers"] = SystemCleanerElevated },
+        },
+        new()
+        {
             Id = "lanshare",
             Title = L.T("LAN 직접 연결 공유"),
             Description = L.T("랜선으로 직접 연결한 두 PC의 IP·방화벽·공유 폴더를 설정합니다."),
@@ -110,6 +121,12 @@ public static class ModuleCatalog
 
     /// <summary>Git 모듈 ID (자동 열기는 <see cref="ModuleManager"/>가 이 ID로 처리한다).</summary>
     public const string GitId = "git";
+
+    /// <summary>클리너 모듈 ID (빠른 실행의 휴지통이 연다).</summary>
+    public const string CleanerId = "cleaner";
+
+    /// <summary>클리너를 휴지통 화면으로 여는 동작 키 (모듈의 RecycleBinAction과 같다).</summary>
+    public const string CleanerRecycleBinAction = "recyclebin";
 
     /// <summary>SVN 모듈 ID (자동 열기는 Git과 같은 방식).</summary>
     public const string SvnId = "svn";
@@ -192,6 +209,12 @@ public static class ModuleCatalog
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static string CleanElevated(string payload) => SideBySide.Modules.TempCleaner.CleanerElevated.Clean(payload);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static IToolModule CreateSystemCleaner(IModuleHost host) => new SideBySide.Modules.SystemCleaner.SystemCleanerModule(host);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string SystemCleanerElevated(string payload) => SideBySide.Modules.SystemCleaner.SystemCleanerElevated.RemoveLeftovers(payload);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static IToolModule CreateLanShare(IModuleHost host) => new SideBySide.Modules.LanShare.LanShareModule(host);

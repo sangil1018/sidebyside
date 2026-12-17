@@ -1,4 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using SideBySide.App.ViewModels;
+using SideBySide.Core.Settings;
+using SideBySide.Modules.SystemCleaner;
 using SideBySide.Shell.Abstractions;
 
 namespace SideBySide.Scenarios.Tests;
@@ -57,6 +60,28 @@ public class ContextMenuScenarios
         await AppHarness.WaitUntilAsync(() => tab.Items.Any(i => !i.IsPlaceholder && i.IsDirectory && i.IsEditing), "새 폴더 이름 바꾸기 시작");
         Assert.True(menu.Intercepted);
         Assert.Single(Directory.GetDirectories(files.Path));
+        Assert.Empty(app.Dialogs.Errors);
+    });
+}
+
+/// <summary>빠른 실행의 휴지통 → 클리너 모듈.</summary>
+public class RecycleBinScenarios
+{
+    /// <summary>휴지통을 누르면 Windows 휴지통 대신 클리너가 휴지통 화면으로 열린다 (꺼져 있었으면 켠다).</summary>
+    [Fact]
+    public void Recycle_bin_opens_cleaner_module() => UiThread.Run(async () =>
+    {
+        using var app = await AppHarness.StartAsync(s => s.Modules["cleaner"] = new ModuleSettings { Enabled = false, OpenMode = ModuleOpenMode.Panel });
+        var vm = app.Vm;
+
+        vm.OpenSystemPlace(SidebarViewModel.RecycleBinTarget);
+
+        var settings = app.Services.GetRequiredService<AppSettings>();
+        Assert.True(settings.Modules["cleaner"].Enabled);
+        var tool = vm.Tools.PanelTools.Single(t => t.Id == "cleaner");
+        var cleaner = (SystemCleanerViewModel)tool.View.DataContext;
+        Assert.Equal(CleanerPage.RecycleBin, cleaner.Page);
+        await AppHarness.WaitUntilAsync(() => !cleaner.IsBusy && cleaner.RecycleSummary.Length > 0, "휴지통 읽기");
         Assert.Empty(app.Dialogs.Errors);
     });
 }

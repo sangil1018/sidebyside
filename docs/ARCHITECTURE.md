@@ -13,7 +13,7 @@ SideBySide.App  (WPF, MVVM)        ──▶  SideBySide.Shell (Win32/COM)  ─�
 | `SideBySide.Shell` | `net8.0-windows` | Windows 셸 래퍼만. 앱은 `Abstractions/` 인터페이스로만 사용. P/Invoke 선언은 `Interop/NativeMethods.cs` 한 곳. |
 | `SideBySide.App` | `net8.0-windows` (WPF) | 뷰 + 뷰모델. 코드 비하인드는 순수 UI 동작(포커스, 드래그, 스크롤)만. |
 | `SideBySide.Modules.Abstractions` | `net8.0-windows` (WPF) | 모듈 계약(`IToolModule`, `IModuleHost`), 공통 화면 골격(`ToolPanel`·`ToolSection`·`ToolRow`), 아이콘 표(`Glyphs`). 앱을 참조하지 않는다. |
-| `Modules/SideBySide.Modules.*` | `net8.0-windows` (WPF) | 켜고 끄는 도구 모듈 8개. Abstractions·Core만 참조. 색·스타일을 직접 정의하지 않고 앱 리소스를 쓴다. |
+| `Modules/SideBySide.Modules.*` | `net8.0-windows` (WPF) | 켜고 끄는 도구 모듈 9개. Abstractions·Core만 참조. 색·스타일을 직접 정의하지 않고 앱 리소스를 쓴다. |
 | `tests/SideBySide.Core.Tests` | `net8.0` | Core 단위 테스트 (xUnit). |
 | `tests/SideBySide.Modules.Tests` | `net8.0-windows` | 모듈·승격 헬퍼 테스트, 모든 화면을 실제 리소스로 만들어 보는 UI 스모크 테스트. |
 
@@ -142,10 +142,16 @@ SideBySide.App  (WPF, MVVM)        ──▶  SideBySide.Shell (Win32/COM)  ─�
 - 브랜치는 저장소 경로에서 trunk / branches/x / tags/x 위치를 찾아(`SvnParsers.ParseLayout`) `svn switch`로 바꾼다. 새 브랜치는 지금 브랜치를 `branches/이름`으로 서버 복사한 뒤 전환한다. 표준 배치가 아니면 전환 기능을 숨긴다.
 - 작업 사본 판별은 `Core/FileSystem/SvnWorkingCopy.FindRoot`(svn을 실행하지 않고 상위 폴더의 `.svn`을 찾음, SVN 1.7 이상).
 
+### 클리너 모듈
+- `Modules.SystemCleaner`: 휴지통 화면과 프로그램 제거 화면. 빠른 실행의 휴지통(`SidebarViewModel.RecycleBinTarget`)은 `MainViewModel.OpenSystemPlace`에서 Windows 휴지통 대신 `ModuleManager.EnableAndOpen("cleaner", Action="recyclebin")`으로 이 모듈을 연다.
+- 휴지통: `Core/RecycleBin/RecycleBinStore`가 `<드라이브>\$Recycle.Bin\<SID>`의 `$I`/`$R` 쌍을 직접 읽고 항목별 복원(`RestoreItems`, 원래 위치에 같은 이름이 있으면 건너뜀)·영구 삭제(`DeleteItems`, `Core/FileSystem/TreeDeleter` — 정션·링크를 따라가지 않음)를 한다. 비우기만 `SHEmptyRecycleBin`.
+- 프로그램 제거: `ProgramRegistry`가 HKLM(64/32비트 보기)·HKCU의 Uninstall 키를 읽고 `ProgramParser`(순수 함수)가 제어판과 같은 규칙으로 거른다(구성 요소·업데이트 제외). `UninstallCommand`가 제거 명령을 실행 파일/인수로 나누고 MSI는 `msiexec /X{제품 코드}`로 바꾼다. 실행 뒤 키가 사라질 때까지(최대 3분) 기다렸다가 남은 흔적을 찾는다.
+- 남은 흔적: `LeftoverPolicy`가 설치 폴더와(모를 때) 제거 프로그램·아이콘이 있는 프로그램 폴더를 후보로 만들고, 시스템 폴더·공용 폴더·그 상위 폴더는 보호한다. 먼저 일반 권한으로 지우고, 안 되는 것만 승격 작업 `cleaner.leftovers`로 넘긴다.
+
 ### 관리자 권한 작업 (승격 헬퍼)
 - 일반 권한 앱이 GUID 이름의 파이프(현재 사용자 전용, 인스턴스 1개)를 먼저 만들고 같은 exe를 `--elevated <작업> <파이프> <SHA-256>`로 UAC 실행 (`Modules/Elevation.cs`).
 - 승격 프로세스는 파이프로 입력을 받아 명령줄 해시와 대조하고, 디스크립터의 `ElevatedOperations`에 등록된 작업만 실행한다. 파일을 쓰지 않는다 (사용자 쓰기 가능 경로 바꿔치기 차단).
-- 작업은 입력을 다시 검증한다: 임시 파일 정리는 시스템 카테고리 **ID**만 받고, LAN 공유는 실제 어댑터 인덱스·고정 IP·허용 폴더(링크 없음)만, 명령은 셸 없이 System32 exe + 인자 목록.
+- 작업은 입력을 다시 검증한다: 임시 파일 정리는 시스템 카테고리 **ID**만 받고, 클리너는 HKLM Uninstall 바로 아래 키 이름(HKCU는 승격 프로세스에서 다른 사용자일 수 있어 거부)과 `LeftoverPolicy.CanDeleteElevated`를 통과한 Program Files·ProgramData 안 폴더만, LAN 공유는 실제 어댑터 인덱스·고정 IP·허용 폴더(링크 없음)만, 명령은 셸 없이 System32 exe + 인자 목록.
 
 ### 독립 앱 호환
 - Direct Connect는 AgentZi Direct Connect(Flutter) 앱과 와이어 호환 (`Modules.DirectConnect/Protocol.cs` 머리 주석). 탐색은 58732 수신 소켓(SO_REUSEADDR) + 핑 전용 임시 포트 소켓 2개라 같은 PC의 독립 앱과 공존한다.

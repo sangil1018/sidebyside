@@ -13,6 +13,7 @@ using SideBySide.Core.Filtering;
 using SideBySide.Core.FileSystem;
 using SideBySide.Core.Rename;
 using SideBySide.Core.Settings;
+using SideBySide.Modules;
 using SideBySide.Shell.Abstractions;
 using SideBySide.Core.Localization;
 
@@ -418,9 +419,17 @@ public sealed partial class MainViewModel : ObservableObject
         _ = back ? pane.ActiveTab.GoBackAsync() : pane.ActiveTab.GoForwardAsync();
     }
 
-    /// <summary>휴지통·제어판 같은 시스템 위치를 Windows로 연다.</summary>
+    /// <summary>
+    /// 휴지통·제어판 같은 시스템 위치를 연다. 휴지통은 Windows 휴지통 대신 클리너 모듈(휴지통 정리·프로그램 제거)을 연다.
+    /// </summary>
     public void OpenSystemPlace(string target)
     {
+        if (target.Equals(SidebarViewModel.RecycleBinTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            _modules.EnableAndOpen(ModuleCatalog.CleanerId, new ModuleInvocation([], null, ModuleEntry.Toolbar, ModuleCatalog.CleanerRecycleBinAction));
+            return;
+        }
+
         try
         {
             _ctx.Launcher.OpenShellPlace(target);

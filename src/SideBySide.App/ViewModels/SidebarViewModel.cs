@@ -104,10 +104,13 @@ public sealed partial class SidebarViewModel : ObservableObject
         foreach (var item in items) Drives.Add(item);
     }
 
+    /// <summary>휴지통의 셸 대상 (누르면 클리너 모듈이 열린다).</summary>
+    public const string RecycleBinTarget = "shell:RecycleBinFolder";
+
     /// <summary>표시할 수 있는 시스템 위치: (종류, 이름, 셸 대상, 글리프).</summary>
     public static IReadOnlyList<(SystemPlace Place, string Name, string Target, string Glyph)> SystemPlaces { get; } =
     [
-        (SystemPlace.RecycleBin, L.T("휴지통"), "shell:RecycleBinFolder", "\uE74D"),
+        (SystemPlace.RecycleBin, L.T("휴지통"), RecycleBinTarget, "\uE74D"),
         (SystemPlace.ControlPanel, L.T("제어판"), "shell:ControlPanelFolder", "\uE912"),
         (SystemPlace.Network, L.T("네트워크"), "shell:NetworkPlacesFolder", "\uE968"),
         (SystemPlace.WindowsSettings, L.T("Windows 설정"), "ms-settings:", "\uE713"),

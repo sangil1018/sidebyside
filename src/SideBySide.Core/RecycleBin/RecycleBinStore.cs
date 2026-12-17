@@ -1,4 +1,5 @@
 using System.Text;
+using SideBySide.Core.FileSystem;
 
 namespace SideBySide.Core.RecycleBin;
 
@@ -105,5 +106,53 @@ public static class RecycleBinStore
         }
 
         return restored;
+    }
+
+    /// <summary>
+    /// 고른 항목들을 원래 위치로 복원한다. 원래 위치에 이미 같은 이름이 있으면 덮어쓰지 않고 건너뛴다. 복원한 원래 경로 목록을 돌려준다.
+    /// </summary>
+    public static IReadOnlyList<string> RestoreItems(IEnumerable<RecycledItem> items)
+    {
+        var restored = new List<string>();
+        foreach (var item in items)
+        {
+            var original = item.OriginalPath;
+            if (File.Exists(original) || Directory.Exists(original)) continue;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+                if (Directory.Exists(item.DataPath)) Directory.Move(item.DataPath, original);
+                else if (File.Exists(item.DataPath)) File.Move(item.DataPath, original);
+                else continue;
+                File.Delete(item.IndexFile);
+                restored.Add(original);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return restored;
+    }
+
+    /// <summary>고른 항목들을 영구 삭제한다 (내용을 지운 뒤 <c>$I</c> 파일). 정션은 따라가지 않는다. 다 지운 항목 수를 돌려준다.</summary>
+    public static int DeleteItems(IEnumerable<RecycledItem> items)
+    {
+        var deleted = 0;
+        foreach (var item in items)
+        {
+            TreeDeleter.Delete(item.DataPath);
+            if (File.Exists(item.DataPath) || Directory.Exists(item.DataPath)) continue;
+            try
+            {
+                File.Delete(item.IndexFile);
+                deleted++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return deleted;
     }
 }
