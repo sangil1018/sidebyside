@@ -31,24 +31,65 @@
             <TextBlock DockPanel.Dock="Left" Style="{StaticResource Glyph}" Text="{x:Static m:Glyphs.Download}" Foreground="{DynamicResource Brush.Accent}" Margin="0,1,8,0" VerticalAlignment="Top" />
             <TextBlock Text="{Binding RequestText}" TextWrapping="Wrap" />
           </DockPanel>
-          <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
-            <Button Style="{StaticResource Button.Standard}" Content="{m:T '거절'}" Margin="0,0,8,0" Command="{Binding RejectCommand}" />
-            <Button Style="{StaticResource Button.Standard}" Content="{m:T '이 기기는 항상 받기'}" Margin="0,0,8,0" Command="{Binding AlwaysAcceptCommand}" />
-            <Button Style="{StaticResource Button.Primary}" Content="{m:T '받기'}" MinWidth="72" Command="{Binding AcceptCommand}" />
+          <WrapPanel HorizontalAlignment="Right" Margin="0,4,0,0">
+            <Button Style="{StaticResource Button.Standard}" Content="{m:T '거절'}" Margin="0,4,8,0" Command="{Binding RejectCommand}" />
+            <Button Style="{StaticResource Button.Standard}" Content="{m:T '이 기기는 항상 받기'}" Margin="0,4,8,0" Command="{Binding AlwaysAcceptCommand}"
+                    Visibility="{Binding CanAlwaysAccept, Converter={StaticResource BoolToVis}}" />
+            <Button Style="{StaticResource Button.Primary}" Content="{m:T '받기'}" MinWidth="72" Margin="0,4,0,0" Command="{Binding AcceptCommand}" />
           </WrapPanel>
         </StackPanel>
       </Border>
 
+      <!-- 받는 휴대폰에 PIN이 걸려 있을 때 -->
+      <Border Background="{DynamicResource Brush.AccentSubtle}" BorderBrush="{DynamicResource Brush.Accent}" BorderThickness="1"
+              CornerRadius="{StaticResource Radius.Card}" Padding="12,10" Margin="{StaticResource Section.Margin}"
+              Visibility="{Binding IsPinAsked, Converter={StaticResource BoolToVis}}">
+        <StackPanel>
+          <TextBlock x:Name="PinPrompt" Text="{Binding PinPrompt}" TextWrapping="Wrap" />
+          <DockPanel Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="{m:T '확인'}" MinWidth="72" Margin="8,0,0,0" Command="{Binding SubmitPinCommand}" />
+            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Standard}" Content="{m:T '취소'}" Margin="8,0,0,0" Command="{Binding CancelPinCommand}" />
+            <TextBox Text="{Binding Pin, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.LabeledBy="{Binding ElementName=PinPrompt}">
+              <TextBox.InputBindings>
+                <KeyBinding Key="Return" Command="{Binding SubmitPinCommand}" />
+                <KeyBinding Key="Escape" Command="{Binding CancelPinCommand}" />
+              </TextBox.InputBindings>
+            </TextBox>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+
+      <m:ToolSection Header="{m:T '받은 글'}" Visibility="{Binding HasReceivedTexts, Converter={StaticResource BoolToVis}}">
+        <ItemsControl ItemsSource="{Binding ReceivedTexts}" Margin="12,4,8,6">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type local:IncomingText}">
+              <DockPanel Margin="0,4">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Button.SmallIcon}" Content="{x:Static m:Glyphs.Close}" VerticalAlignment="Top" ToolTip="{m:T '지우기'}"
+                        Command="{Binding DataContext.RemoveTextCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Standard}" Content="{m:T '복사'}" VerticalAlignment="Top" Margin="8,0,4,0"
+                        Command="{Binding DataContext.CopyTextCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                <StackPanel>
+                  <TextBlock Text="{Binding Text}" TextWrapping="Wrap" MaxHeight="96" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding SenderName}" Style="{StaticResource Text.Secondary}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </m:ToolSection>
+
       <m:ToolSection Header="{m:T '기기'}">
         <StackPanel>
-          <ListBox Style="{StaticResource ListBox.Plain}" ItemsSource="{Binding Peers}" SelectedItem="{Binding SelectedPeer}" Margin="4,0" MinHeight="40" MaxHeight="180">
+          <ListBox Style="{StaticResource ListBox.Scroll}" ItemsSource="{Binding Peers}" SelectedItem="{Binding SelectedPeer}" Margin="4,0" MinHeight="40" MaxHeight="180">
             <ListBox.ItemTemplate>
               <DataTemplate DataType="{x:Type local:Peer}">
                 <DockPanel Margin="4,4">
                   <TextBlock x:Name="Icon" DockPanel.Dock="Left" Style="{StaticResource Glyph}" Text="{x:Static m:Glyphs.Pc}" Margin="0,0,10,0" />
+                  <TextBlock DockPanel.Dock="Right" Style="{StaticResource Glyph}" Text="{x:Static m:Glyphs.Check}" Foreground="{DynamicResource Brush.Accent}" Margin="8,0,0,0"
+                             Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource BoolToVis}}" />
                   <StackPanel>
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Address}" Style="{StaticResource Text.Secondary}" />
+                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Text.Secondary}" TextTrimming="CharacterEllipsis" />
                   </StackPanel>
                 </DockPanel>
                 <DataTemplate.Triggers>
@@ -60,7 +101,7 @@
             </ListBox.ItemTemplate>
           </ListBox>
           <TextBlock Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="12,4,12,8"
-                     Text="{m:T '같은 Wi-Fi에서 AgentZi Direct Connect 앱(휴대폰·PC)의 받기를 켜면 여기에 나타납니다. 같은 Wi-Fi가 없으면 이 PC의 모바일 핫스팟에 휴대폰을 연결하세요.'}" />
+                     Text="{m:T '휴대폰에 LocalSend 앱(무료)을 깔고 같은 Wi-Fi에서 열면 여기에 나타납니다. AgentZi Direct Connect 앱도 됩니다. 같은 Wi-Fi가 없으면 이 PC의 모바일 핫스팟에 휴대폰을 연결하세요.'}" />
           <Button Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="8,0,0,6" Command="{Binding OpenHotspotSettingsCommand}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Glyph}" Text="{x:Static m:Glyphs.Network}" Margin="{StaticResource Icon.Gap}" />
@@ -70,9 +111,44 @@
         </StackPanel>
       </m:ToolSection>
 
+      <!-- 앱 없이: QR을 찍어 여는 휴대폰 페이지 -->
+      <m:ToolSection Header="{m:T '앱 없이 휴대폰 연결'}">
+        <StackPanel>
+          <StackPanel Visibility="{Binding IsWebSharing, Converter={StaticResource BoolToVis}}">
+            <Border Background="White" CornerRadius="{StaticResource Radius.Card}" HorizontalAlignment="Center" Margin="12,8,12,4">
+              <Image Source="{Binding WebQr}" Width="208" Height="208" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                     AutomationProperties.Name="{m:T '휴대폰 연결용 QR 코드'}" />
+            </Border>
+            <TextBlock TextWrapping="Wrap" TextAlignment="Center" Margin="12,4" Text="{m:T '휴대폰 카메라로 찍으면 브라우저에서 파일과 글을 주고받을 수 있습니다.'}" />
+            <ComboBox ItemsSource="{Binding WebAddresses}" SelectedItem="{Binding WebAddress}" DisplayMemberPath="Label" Margin="12,4"
+                      ToolTip="{m:T '휴대폰이 연결된 네트워크'}" AutomationProperties.Name="{m:T '휴대폰이 연결된 네트워크'}"
+                      Visibility="{Binding HasManyWebAddresses, Converter={StaticResource BoolToVis}}" />
+            <DockPanel Margin="12,4,12,8">
+              <Button DockPanel.Dock="Right" Style="{StaticResource Button.Standard}" Content="{m:T '끝내기'}" Margin="8,0,0,0" Command="{Binding StopWebShareCommand}" />
+              <Button DockPanel.Dock="Right" Style="{StaticResource Button.Standard}" Content="{m:T '링크 복사'}" Margin="8,0,0,0" Command="{Binding CopyWebUrlCommand}" />
+              <TextBlock Text="{Binding WebUrl}" Style="{StaticResource Text.Secondary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding WebUrl}" />
+            </DockPanel>
+            <TextBlock Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="12,0,12,8"
+                       Text="{m:T '링크를 아는 사람은 묻지 않고 주고받을 수 있으며 내용은 암호화되지 않습니다. 믿을 수 있는 Wi-Fi에서만 쓰세요. 이 도구를 닫으면 링크도 끝납니다.'}" />
+          </StackPanel>
+          <StackPanel Visibility="{Binding IsWebSharing, Converter={StaticResource BoolToVisInv}}">
+            <TextBlock Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="12,8,12,4"
+                       Text="{m:T '휴대폰에 앱을 깔지 않고, QR 코드를 찍어 브라우저로 주고받습니다.'}" />
+            <TextBlock TextWrapping="Wrap" Margin="12,0,12,4" Text="{Binding WebNote}"
+                       Visibility="{Binding WebNote, Converter={StaticResource NullToVis}}" />
+            <Button Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="8,0,0,6" Command="{Binding StartWebShareCommand}">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource Glyph}" Text="{x:Static m:Glyphs.Phone}" Margin="{StaticResource Icon.Gap}" />
+                <TextBlock Text="{m:T 'QR 코드 표시'}" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </StackPanel>
+      </m:ToolSection>
+
       <m:ToolSection Header="{m:T '보낼 파일'}">
         <StackPanel>
-          <ListBox Style="{StaticResource ListBox.Plain}" ItemsSource="{Binding PendingFiles}" MaxHeight="140" Margin="12,4"
+          <ListBox Style="{StaticResource ListBox.Scroll}" ItemsSource="{Binding PendingFiles}" MaxHeight="140" Margin="12,4"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
               <DataTemplate>
@@ -81,6 +157,8 @@
             </ListBox.ItemTemplate>
           </ListBox>
           <TextBlock Style="{StaticResource Text.Secondary}" Margin="12,0,12,4" Text="{m:T '파일을 여기로 끌어 놓거나, 파일 목록에서 우클릭 > Direct Connect로 보내기.'}" TextWrapping="Wrap" />
+          <TextBlock Style="{StaticResource Text.Secondary}" Margin="12,0,12,4" TextWrapping="Wrap" Text="{m:T '여기 있는 파일은 지금 휴대폰 페이지에 보입니다.'}"
+                     Visibility="{Binding IsWebSharing, Converter={StaticResource BoolToVis}}" />
           <WrapPanel Margin="10,0,10,6">
             <Button Style="{StaticResource Button.Ghost}" Command="{Binding UseSelectionCommand}">
               <StackPanel Orientation="Horizontal">
@@ -100,6 +178,23 @@
                 <TextBlock Text="{m:T '비우기'}" />
               </StackPanel>
             </Button>
+          </WrapPanel>
+        </StackPanel>
+      </m:ToolSection>
+
+      <m:ToolSection Header="{m:T '글·링크 보내기'}">
+        <StackPanel>
+          <TextBox Text="{Binding OutgoingText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="140"
+                   VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="12,8,12,4" AutomationProperties.Name="{m:T '글·링크 보내기'}" />
+          <DockPanel Margin="12,0,12,4" Visibility="{Binding HasPageText, Converter={StaticResource BoolToVis}}">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Button.SmallIcon}" Content="{x:Static m:Glyphs.Close}" ToolTip="{m:T '페이지에서 지우기'}" Command="{Binding ClearPageTextCommand}" />
+            <TextBlock Style="{StaticResource Text.Secondary}" Text="{Binding PageTextLabel}" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
+          <WrapPanel Margin="12,0,12,8">
+            <Button Style="{StaticResource Button.Standard}" Content="{m:T '선택한 기기로 보내기'}" Margin="0,4,8,0" Command="{Binding SendTextCommand}"
+                    ToolTip="{m:T 'LocalSend 기기에만 보낼 수 있습니다.'}" ToolTipService.ShowOnDisabled="True" />
+            <Button Style="{StaticResource Button.Standard}" Content="{m:T '휴대폰 페이지에 표시'}" Margin="0,4,0,0" Command="{Binding ShowTextOnPageCommand}"
+                    Visibility="{Binding IsWebSharing, Converter={StaticResource BoolToVis}}" />
           </WrapPanel>
         </StackPanel>
       </m:ToolSection>
@@ -152,6 +247,9 @@
           </m:ToolRow>
           <m:ToolRow Label="{m:T '화면을 닫아도 받기'}" Hint="{m:T '켜면 도구를 닫아도 받기 대기를 계속합니다 (SideBySide가 실행 중일 때).'}">
             <CheckBox IsChecked="{Binding BackgroundReceive}" />
+          </m:ToolRow>
+          <m:ToolRow Label="{m:T 'LocalSend 호환'}" Hint="{m:T 'LocalSend 앱이 있는 휴대폰·PC와 암호화해서 주고받습니다.'}">
+            <CheckBox IsChecked="{Binding LocalSendEnabled}" />
           </m:ToolRow>
           <m:ToolRow Label="{m:T '이 PC 이름'}">
             <TextBox Width="160" Text="{Binding DeviceName, UpdateSourceTrigger=LostFocus}" />

@@ -4,7 +4,7 @@ using SideBySide.Core.Localization;
 namespace SideBySide.Modules.DirectConnect;
 
 /// <summary>
-/// Direct Connect 모듈 (wifi-direct 이식, AgentZi Direct Connect 앱과 와이어 호환).
+/// Direct Connect 모듈 (AgentZi Direct Connect·LocalSend 앱과 와이어 호환, 앱 없는 휴대폰은 브라우저로).
 /// 탐색·받기 서버는 화면이 열려 있거나 '화면을 닫아도 받기'가 켜진 동안에만 돈다. 모듈을 끄면 소켓을 모두 닫는다.
 /// </summary>
 public sealed class DirectConnectModule(IModuleHost host) : ToolModuleBase(host)
@@ -42,8 +42,7 @@ public sealed class DirectConnectModule(IModuleHost host) : ToolModuleBase(host)
 
     public override void OnClosed()
     {
-        _vm?.Save();
-        if (_vm?.KeepRunning != true) _vm?.Stop();
+        _vm?.Close();
     }
 
     protected override FrameworkElement CreateView()

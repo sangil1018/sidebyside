@@ -48,6 +48,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     private List<FileItemViewModel>? _drives;
     private CancellationTokenSource? _loadCts;
     private FileSystemWatcher? _watcher;
+    private bool _watchPaused;
     private bool _suspended;
     private IReadOnlyList<FileItemViewModel> _selected = [];
     private int _buildVersion;
@@ -436,6 +437,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         var matcher = BuildSearch(SearchText.Trim());
         if (matcher is null) return;
 
+        IsLoading = false; // 앞의 읽기는 여기서 취소됐다 (남겨 두면 변경 감시가 계속 미뤄진다)
         IsSearching = true;
         Error = null;
         HiddenCount = 0;
@@ -601,7 +603,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
     {
         _watcher?.Dispose();
         _watcher = null;
-        if (_suspended || IsThisPc || !Directory.Exists(Path)) return;
+        if (_suspended || _watchPaused || IsThisPc || !Directory.Exists(Path)) return;
 
         try
         {
@@ -626,6 +628,25 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// 이 폴더(나 상위 폴더)를 옮기는 동안 감시를 멈춘다. 감시는 폴더를 열어 두는 것이라, 그 상위 폴더의 이동을 Windows가 거부한다.
+    /// </summary>
+    public void PauseWatching()
+    {
+        _watchPaused = true;
+        _watcher?.Dispose();
+        _watcher = null;
+    }
+
+    /// <summary>감시를 다시 켜고, 멈춘 동안 바뀐 내용(폴더가 없어졌거나 돌아옴)을 반영한다.</summary>
+    public void ResumeWatching()
+    {
+        _watchPaused = false;
+        if (IsDisposed || _suspended) return;
+        SetupWatcher();
+        if (HasLoaded) _ = RefreshAsync();
+    }
+
     private void OnFileSystemEvent(object sender, FileSystemEventArgs e) => _dispatcher.BeginInvoke(RestartRefreshTimer);
 
     private void RestartRefreshTimer()
@@ -634,13 +655,14 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         _refreshTimer.Start();
     }
 
-    private void OnRefreshTimer(object? sender, EventArgs e)
+    internal void OnRefreshTimer(object? sender, EventArgs e)
     {
         _refreshTimer.Stop();
         if (_suspended) return;
 
-        // 이름 편집 중에 목록을 다시 만들면 입력란이 사라지므로 편집이 끝날 때까지 미룬다
-        if (Items.Any(i => i.IsEditing))
+        // 이름 편집 중에 목록을 다시 만들면 입력란이 사라지므로 편집이 끝날 때까지 미룬다.
+        // 읽는 중에 다시 읽으면 앞의 읽기가 취소되어 이어질 일(새 폴더 이름 바꾸기 등)이 사라지므로 역시 미룬다
+        if (IsLoading || Items.Any(i => i.IsEditing))
         {
             _refreshTimer.Start();
             return;

@@ -519,7 +519,11 @@ public sealed class FileTransfer
 
             // 이동: 모두 옮겨졌으면(건너뛴 항목이 없으면) 빈 원본 폴더 삭제
             if (_kind == TransferKind.Move && !Directory.EnumerateFileSystemEntries(source).Any())
+            {
+                // 아이콘 등을 꾸민 폴더에는 읽기 전용 속성이 붙어 있어 그대로는 지울 수 없다
+                if (sourceInfo.Attributes.HasFlag(FileAttributes.ReadOnly)) sourceInfo.Attributes &= ~FileAttributes.ReadOnly;
                 Directory.Delete(source);
+            }
 
             return target;
         }

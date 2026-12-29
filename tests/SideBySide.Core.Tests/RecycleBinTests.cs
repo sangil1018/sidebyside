@@ -76,6 +76,94 @@ public class RecycleBinTests
     }
 }
 
+public class RecycleBinItemTests
+{
+    private static RecycledItem Recycle(string bin, string id, string original, bool directory = false)
+    {
+        var chars = original + "\0";
+        var bytes = new List<byte>();
+        bytes.AddRange(BitConverter.GetBytes(2L));
+        bytes.AddRange(BitConverter.GetBytes(1L));
+        bytes.AddRange(BitConverter.GetBytes(DateTime.UtcNow.ToFileTimeUtc()));
+        bytes.AddRange(BitConverter.GetBytes(chars.Length));
+        bytes.AddRange(Encoding.Unicode.GetBytes(chars));
+        File.WriteAllBytes(Path.Combine(bin, "$I" + id), [.. bytes]);
+        var data = Path.Combine(bin, "$R" + id);
+        if (directory)
+        {
+            Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(data, "inner.txt"), "x");
+            File.SetAttributes(Path.Combine(data, "inner.txt"), FileAttributes.ReadOnly);
+        }
+        else
+        {
+            File.WriteAllText(data, "data");
+        }
+
+        return RecycleBinStore.List(bin).Single(i => i.IndexFile.EndsWith(id, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Restores_chosen_items_and_skips_existing_targets()
+    {
+        using var d = new TempDir();
+        var bin = d.Dir("bin");
+        var free = Path.Combine(d.Path, "out", "a.txt");
+        var taken = d.File("taken.txt", "keep");
+        var a = Recycle(bin, "AAA.txt", free);
+        var b = Recycle(bin, "BBB.txt", taken);
+
+        var restored = RecycleBinStore.RestoreItems([a, b]);
+
+        Assert.Equal([free], restored);
+        Assert.Equal("data", File.ReadAllText(free));
+        Assert.False(File.Exists(a.IndexFile));
+        Assert.True(File.Exists(b.DataPath));
+        Assert.Equal("keep", File.ReadAllText(taken));
+    }
+
+    [Fact]
+    public void Deletes_chosen_items_permanently_including_read_only_folders()
+    {
+        using var d = new TempDir();
+        var bin = d.Dir("bin");
+        var file = Recycle(bin, "AAA.txt", Path.Combine(d.Path, "a.txt"));
+        var folder = Recycle(bin, "BBB", Path.Combine(d.Path, "f"), directory: true);
+        var kept = Recycle(bin, "CCC.txt", Path.Combine(d.Path, "c.txt"));
+
+        var deleted = RecycleBinStore.DeleteItems([file, folder]);
+
+        Assert.Equal(2, deleted);
+        Assert.False(File.Exists(file.DataPath) || File.Exists(file.IndexFile));
+        Assert.False(Directory.Exists(folder.DataPath) || File.Exists(folder.IndexFile));
+        Assert.Equal([kept.IndexFile], RecycleBinStore.List(bin).Select(i => i.IndexFile));
+    }
+
+    [Fact]
+    public void Deleting_a_folder_does_not_follow_junctions()
+    {
+        using var d = new TempDir();
+        var bin = d.Dir("bin");
+        var outside = d.File("outside/keep.txt", "keep");
+        var folder = Recycle(bin, "JJJ", Path.Combine(d.Path, "j"), directory: true);
+        var link = Path.Combine(folder.DataPath, "link");
+        // 정션은 관리자·개발자 모드 없이 만들 수 있다
+        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{Path.GetDirectoryName(outside)}\"")
+               {
+                   CreateNoWindow = true,
+                   UseShellExecute = false,
+               })!)
+        {
+            mklink.WaitForExit();
+        }
+
+        Assert.True(Directory.Exists(Path.Combine(link)));
+
+        Assert.Equal(1, RecycleBinStore.DeleteItems([folder]));
+        Assert.True(File.Exists(outside));
+    }
+}
+
 public class DirectorySearchTests
 {
     [Fact]

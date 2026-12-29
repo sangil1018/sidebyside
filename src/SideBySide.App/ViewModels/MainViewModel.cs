@@ -13,6 +13,7 @@ using SideBySide.Core.Filtering;
 using SideBySide.Core.FileSystem;
 using SideBySide.Core.Rename;
 using SideBySide.Core.Settings;
+using SideBySide.Modules;
 using SideBySide.Shell.Abstractions;
 using SideBySide.Core.Localization;
 
@@ -50,6 +51,10 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsHorizontalDual))]
     [NotifyPropertyChangedFor(nameof(IsVerticalDual))]
     private bool _isVerticalSplit;
+
+    /// <summary>탭 표시줄 위치 (위·왼쪽·오른쪽). 두 창에 함께 적용한다.</summary>
+    [ObservableProperty]
+    private TabPlacement _tabPlacement;
 
     /// <summary>두 창을 서로 비교. 켜면 두 창이 자동으로 켜지고, 두 창을 끄면 비교도 꺼진다.</summary>
     [ObservableProperty]
@@ -133,6 +138,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         _isDualPane = s.DualPane;
         _isVerticalSplit = s.VerticalSplit;
+        _tabPlacement = s.TabPlacement;
+        Left.TabPlacement = Right.TabPlacement = _tabPlacement;
         PaneNames.IsVertical = _isVerticalSplit;
         _isCompareMode = s.DualPane && s.CompareMode;
         _showPreview = s.ShowPreview;
@@ -308,6 +315,7 @@ public sealed partial class MainViewModel : ObservableObject
         s.DualPane = IsDualPane;
         s.CompareMode = IsCompareMode;
         s.VerticalSplit = IsVerticalSplit;
+        s.TabPlacement = TabPlacement;
         s.ShowPreview = ShowPreview;
         s.ShowSidebar = ShowSidebar;
         s.ViewMode = ViewMode;
@@ -411,9 +419,17 @@ public sealed partial class MainViewModel : ObservableObject
         _ = back ? pane.ActiveTab.GoBackAsync() : pane.ActiveTab.GoForwardAsync();
     }
 
-    /// <summary>휴지통·제어판 같은 시스템 위치를 Windows로 연다.</summary>
+    /// <summary>
+    /// 휴지통·제어판 같은 시스템 위치를 연다. 휴지통은 Windows 휴지통 대신 클리너 모듈(휴지통 정리·프로그램 제거)을 연다.
+    /// </summary>
     public void OpenSystemPlace(string target)
     {
+        if (target.Equals(SidebarViewModel.RecycleBinTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            _modules.EnableAndOpen(ModuleCatalog.CleanerId, new ModuleInvocation([], null, ModuleEntry.Toolbar, ModuleCatalog.CleanerRecycleBinAction));
+            return;
+        }
+
         try
         {
             _ctx.Launcher.OpenShellPlace(target);
@@ -601,6 +617,12 @@ public sealed partial class MainViewModel : ObservableObject
         }, DispatcherPriority.Input);
 
     partial void OnIsVerticalSplitChanged(bool value) => PaneNames.IsVertical = value;
+
+    partial void OnTabPlacementChanged(TabPlacement value)
+    {
+        Left.TabPlacement = Right.TabPlacement = value;
+        _ctx.Settings.TabPlacement = value;
+    }
 
     /// <summary>두 창 비교 켜기/끄기. 두 창이 꺼져 있으면 함께 켠다.</summary>
     private void ToggleCompare()
@@ -1137,8 +1159,29 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private async Task<bool> TransferAsync(IReadOnlyList<string> sources, string destination, bool move)
     {
-        var result = await _transfers.TransferAsync(move ? TransferKind.Move : TransferKind.Copy, sources, destination);
+        var result = move
+            ? await MoveAsync(sources, destination)
+            : await _transfers.TransferAsync(TransferKind.Copy, sources, destination);
         return RecordUndo(result, destination, move);
+    }
+
+    /// <summary>
+    /// 이동. 옮길 폴더(와 옮겨 갈 자리) 안을 보고 있는 탭은 그동안 변경 감시를 멈춘다:
+    /// 앱 자신의 감시가 폴더를 붙잡고 있으면 이동이 거부되어 원본이 그대로 남는다.
+    /// </summary>
+    private async Task<TransferResult> MoveAsync(IReadOnlyList<string> sources, string destination)
+    {
+        var roots = sources.Concat(sources.Select(s => Path.Combine(destination, Path.GetFileName(Path.TrimEndingDirectorySeparator(s))))).ToList();
+        var tabs = Left.Tabs.Concat(Right.Tabs).Where(t => !t.IsThisPc && roots.Any(r => PathNames.IsSameOrChildOf(t.Path, r))).ToList();
+        foreach (var tab in tabs) tab.PauseWatching();
+        try
+        {
+            return await _transfers.TransferAsync(TransferKind.Move, sources, destination);
+        }
+        finally
+        {
+            foreach (var tab in tabs) tab.ResumeWatching();
+        }
     }
 
     /// <summary>
@@ -1217,7 +1260,7 @@ public sealed partial class MainViewModel : ObservableObject
                     var all = true;
                     foreach (var group in created.GroupBy(i => Path.GetDirectoryName(i.Source)!, StringComparer.OrdinalIgnoreCase))
                     {
-                        var back = await _transfers.TransferAsync(TransferKind.Move, group.Select(i => i.Destination).ToList(), group.Key);
+                        var back = await MoveAsync(group.Select(i => i.Destination).ToList(), group.Key);
                         all &= !back.Cancelled && back.Errors.Count == 0;
                     }
 
@@ -1363,11 +1406,25 @@ public sealed partial class MainViewModel : ObservableObject
     private static bool IsOnDrive(string path, string root)
         => path.Length > 0 && string.Equals(Path.GetPathRoot(path), root, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 앱이 직접 처리하는 셸 동사. 우클릭 메뉴는 폴더 창(셸 사이트) 없이 띄우므로, 셸에 맡기면
+    /// 새로 만든 항목을 고르고 이름을 바꾸는 단계가 동작하지 않는다 (새로 만들기 → 폴더가 오류를 내거나 이름 바꾸기가 시작되지 않음).
+    /// </summary>
     private bool HandleShellVerb(string verb)
     {
-        if (!verb.Equals("rename", StringComparison.OrdinalIgnoreCase)) return false;
-        Rename();
-        return true;
+        if (verb.Equals("rename", StringComparison.OrdinalIgnoreCase))
+        {
+            Rename();
+            return true;
+        }
+
+        if (verb.Equals("NewFolder", StringComparison.OrdinalIgnoreCase))
+        {
+            CreateNew(folder: true);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>셸 호출 실패를 오류 대화상자로.</summary>

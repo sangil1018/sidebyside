@@ -135,6 +135,14 @@ public sealed partial class ModuleManager(AppSettings settings, ThemeManager the
         running.Module.Open(invocation);
     }
 
+    /// <summary>꺼져 있으면 켜고 연다 (사용자가 그 기능을 직접 고른 경우, 예: 빠른 실행의 휴지통 → 클리너).</summary>
+    public void EnableAndOpen(string id, ModuleInvocation invocation)
+    {
+        if (ModuleCatalog.Find(id) is not { } descriptor) return;
+        if (!IsEnabled(descriptor)) Apply(new Dictionary<string, (bool, ModuleOpenMode)> { [id] = (true, SettingsOf(id).OpenMode) });
+        Open(id, invocation);
+    }
+
     /// <summary>도구 메뉴·단축키: 현재 선택을 대상으로 연다.</summary>
     public void OpenFromToolbar(string id)
     {

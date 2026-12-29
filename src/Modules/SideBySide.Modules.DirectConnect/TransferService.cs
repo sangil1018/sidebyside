@@ -78,25 +78,39 @@ public sealed class TransferItem(TransferDirection direction, string fileName, l
         _ => Error is { Length: > 0 } e ? L.F("실패: {0}", e) : L.T("실패"),
     };
 
+    public void Fail(string message)
+    {
+        Error = message;
+        State = TransferState.Failed;
+    }
+
     private void Notify([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
 /// <summary>받기 요청 (승인 판단용).</summary>
-public sealed record IncomingRequest(IPAddress Address, string SenderName, string FileName, long FileSize, Peer? Peer);
+public sealed record IncomingRequest(IPAddress Address, string SenderName, string FileName, long FileSize, Peer? Peer)
+{
+    /// <summary>한 번에 보내려는 파일 수. 여럿이면 <see cref="FileName"/>은 첫 파일, <see cref="FileSize"/>는 합계.</summary>
+    public int FileCount { get; init; } = 1;
+
+    /// <summary>'항상 받기'로 기억할 ID. 상대를 확인할 수 없으면 null (매번 묻는다).</summary>
+    public string? TrustId { get; init; } = Peer?.Id;
+}
+
+/// <summary>파일이 아니라 글로 온 것 (메시지·링크).</summary>
+public sealed record IncomingText(string SenderName, string Text);
 
 /// <summary>
 /// TCP 전송 (transfer_service.dart 이식, 와이어 호환). 받기 서버는 다음을 막는다:
 /// 경로 조작 파일 이름, 거대 헤더, 음수·과대 크기, 디스크 부족, 공용 인터넷 주소, 과도한 동시 연결, 멈춘 연결.
-/// 받은 파일은 .part로 받은 뒤 완료되면 이름을 바꾸고, 인터넷에서 받은 파일처럼 표시(Zone.Identifier)한다.
+/// 저장은 <see cref="IncomingFile"/>.
 /// </summary>
 public sealed class TransferService : IDisposable
 {
     public const int MaxConnections = 32;
     public const int MaxConnectionsPerAddress = 4;
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(10);
-    public static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
     private const int BufferSize = 1 << 20;
-    private const long DiskReserve = 64L << 20;
 
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentDictionary<string, int> _perAddress = new();
@@ -236,7 +250,7 @@ public sealed class TransferService : IDisposable
             if (length is 0 or > Protocol.MaxHeaderLength) return;
 
             var headerBytes = new byte[length];
-            if (!await ReadExactAsync(stream, headerBytes, StallTimeout, token)) return;
+            if (!await ReadExactAsync(stream, headerBytes, IncomingFile.StallTimeout, token)) return;
             if (Protocol.ParseHeader(headerBytes) is not { } header) return;
 
             var peer = ResolvePeer?.Invoke(remote);
@@ -258,7 +272,7 @@ public sealed class TransferService : IDisposable
             }
 
             approvedUntil = DateTime.UtcNow.AddMinutes(2);
-            if (!await ReceiveBodyAsync(stream, header.FileSize, fileName, item, token)) return;
+            if (await IncomingFile.SaveAsync(SaveFolder, stream, header.FileSize, fileName, item, token: token) != SaveOutcome.Saved) return;
 
             try
             {
@@ -269,82 +283,6 @@ public sealed class TransferService : IDisposable
             {
                 return;
             }
-        }
-    }
-
-    private async Task<bool> ReceiveBodyAsync(NetworkStream stream, long size, string fileName, TransferItem item, CancellationToken token)
-    {
-        string folder;
-        try
-        {
-            folder = Path.GetFullPath(SaveFolder);
-            Directory.CreateDirectory(folder);
-            var free = new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace;
-            if (size > free - DiskReserve) throw new IOException(L.T("디스크 공간이 부족합니다."));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            Fail(item, ex.Message);
-            return false;
-        }
-
-        var part = Path.Combine(folder, fileName + "." + Guid.NewGuid().ToString("N")[..8] + ".part");
-        if (!Protocol.IsInside(folder, part))
-        {
-            Fail(item, L.T("파일 이름이 올바르지 않습니다."));
-            return false;
-        }
-
-        item.State = TransferState.Running;
-        var buffer = new byte[(int)Math.Min(BufferSize, Math.Max(4096, size))];
-        try
-        {
-            await using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
-            {
-                long received = 0;
-                long lastReport = 0;
-                while (received < size)
-                {
-                    var want = (int)Math.Min(buffer.Length, size - received);
-                    var read = await ReadSomeAsync(stream, buffer.AsMemory(0, want), StallTimeout, token);
-                    if (read == 0) throw new IOException(L.T("전송이 중간에 끊겼습니다."));
-                    await output.WriteAsync(buffer.AsMemory(0, read), token);
-                    received += read;
-                    if (received - lastReport >= (1 << 20) || received == size)
-                    {
-                        item.Transferred = received;
-                        lastReport = received;
-                    }
-                }
-            }
-
-            // 완료: 겹치지 않는 최종 이름으로 바꾸고, 인터넷에서 받은 파일로 표시 (실행 파일이면 SmartScreen 경고)
-            var final = Protocol.UniquePath(folder, fileName);
-            if (!Protocol.IsInside(folder, final)) throw new IOException(L.T("파일 이름이 올바르지 않습니다."));
-            File.Move(part, final);
-            MarkFromNetwork(final);
-            item.Transferred = size;
-            item.SavedPath = final;
-            item.State = TransferState.Completed;
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or TimeoutException)
-        {
-            TryDelete(part);
-            Fail(item, ex is OperationCanceledException ? L.T("취소했습니다.") : ex.Message);
-            return false;
-        }
-    }
-
-    private static void MarkFromNetwork(string path)
-    {
-        try
-        {
-            File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            // FAT 드라이브 등 대체 스트림을 지원하지 않는 곳
         }
     }
 
@@ -420,7 +358,7 @@ public sealed class TransferService : IDisposable
             {
                 if (connection is not null && _outgoing.TryRemove(new KeyValuePair<string, OutgoingConnection>(key, connection))) connection.Dispose();
                 if (attempt < 2 && ex is not UnauthorizedAccessException) continue; // 끊긴 연결을 재사용했을 수 있다 → 새 연결로 한 번 더
-                Fail(item, ex.Message);
+                item.Fail(ex.Message);
                 return;
             }
         }
@@ -465,7 +403,7 @@ public sealed class TransferService : IDisposable
             int read;
             try
             {
-                read = await ReadSomeAsync(stream, buffer.AsMemory(offset), timeout, token);
+                read = await stream.ReadSomeAsync(buffer.AsMemory(offset), timeout, token);
             }
             catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or ObjectDisposedException)
             {
@@ -479,36 +417,10 @@ public sealed class TransferService : IDisposable
         return true;
     }
 
-    private static async Task<int> ReadSomeAsync(Stream stream, Memory<byte> buffer, TimeSpan timeout, CancellationToken token)
-    {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-        cts.CancelAfter(timeout);
-        try
-        {
-            return await stream.ReadAsync(buffer, cts.Token);
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        {
-            throw new TimeoutException(L.T("응답이 없어 연결을 끊었습니다."));
-        }
-    }
-
     private static long SafeLength(string path)
     {
         try { return new FileInfo(path).Length; }
         catch (IOException) { return 0; }
-    }
-
-    private static void Fail(TransferItem item, string message)
-    {
-        item.Error = message;
-        item.State = TransferState.Failed;
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { File.Delete(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     public void Dispose()

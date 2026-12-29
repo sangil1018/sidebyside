@@ -25,6 +25,14 @@ public sealed partial class PaneViewModel : ObservableObject
     [ObservableProperty]
     private bool _isActive;
 
+    /// <summary>탭 표시줄 위치 (두 창 공통, <see cref="MainViewModel.TabPlacement"/>이 맞춘다).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsVerticalTabs))]
+    private TabPlacement _tabPlacement;
+
+    /// <summary>탭을 세로로 나열 (왼쪽·오른쪽 탭 표시줄).</summary>
+    public bool IsVerticalTabs => TabPlacement != TabPlacement.Top;
+
     public PaneViewModel(ExplorerContext ctx, PaneSide side, PaneState state)
     {
         _ctx = ctx;
@@ -86,6 +94,15 @@ public sealed partial class PaneViewModel : ObservableObject
         }
 
         ActiveTab = tab;
+    }
+
+    /// <summary>탭 순서 바꾸기 (탭 끌기). 범위를 벗어난 위치는 처음·끝으로 맞춘다. 활성 탭은 그대로다.</summary>
+    public void MoveTab(TabViewModel tab, int index)
+    {
+        var from = Tabs.IndexOf(tab);
+        if (from < 0) return;
+        index = Math.Clamp(index, 0, Tabs.Count - 1);
+        if (index != from) Tabs.Move(from, index);
     }
 
     public void CycleTab(int delta)

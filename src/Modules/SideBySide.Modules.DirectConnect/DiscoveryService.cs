@@ -1,13 +1,37 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using SideBySide.Core.Localization;
 
 namespace SideBySide.Modules.DirectConnect;
+
+/// <summary>기기가 쓰는 앱 (= 전송 방식).</summary>
+public enum PeerKind
+{
+    AgentZi,
+    LocalSend,
+}
 
 /// <summary>발견된 기기.</summary>
 public sealed record Peer(string Id, string Name, string Platform, IPAddress Address, int TcpPort, DateTime LastSeenUtc)
 {
-    public bool IsPhone => Platform is "android" or "ios";
+    public PeerKind Kind { get; init; }
+
+    /// <summary>LocalSend: 연결할 때 확인할 인증서 지문.</summary>
+    public string? Fingerprint { get; init; }
+
+    /// <summary>LocalSend: HTTPS를 쓰는지 (앱 설정에서 암호화를 끄면 false).</summary>
+    public bool Secure { get; init; }
+
+    public bool IsPhone => Platform is "android" or "ios" or "mobile";
+
+    /// <summary>목록의 둘째 줄: 주소와 어떤 앱인지.</summary>
+    public string Detail => Kind switch
+    {
+        PeerKind.LocalSend when Secure => $"{Address} · LocalSend",
+        PeerKind.LocalSend => $"{Address} · LocalSend · {L.T("암호화 안 됨")}",
+        _ => $"{Address} · Direct Connect",
+    };
 }
 
 /// <summary>

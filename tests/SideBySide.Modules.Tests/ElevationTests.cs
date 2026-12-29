@@ -73,8 +73,9 @@ public class ElevationTests
         Assert.NotNull(ModuleCatalog.FindElevated("tempcleaner.clean"));
         Assert.NotNull(ModuleCatalog.FindElevated("lanshare.apply"));
         Assert.NotNull(ModuleCatalog.FindElevated("lanshare.reset"));
+        Assert.NotNull(ModuleCatalog.FindElevated("cleaner.leftovers"));
         Assert.Null(ModuleCatalog.FindElevated("resize.anything"));
-        Assert.Equal(3, ModuleCatalog.All.Sum(m => m.ElevatedOperations.Count));
+        Assert.Equal(4, ModuleCatalog.All.Sum(m => m.ElevatedOperations.Count));
     }
 
     private static async Task WriteAsync(Stream stream, byte[] body)

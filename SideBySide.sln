@@ -43,6 +43,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{07C2787E
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SideBySide.UiDriver", "tools\SideBySide.UiDriver\SideBySide.UiDriver.csproj", "{44198241-3E72-483C-B79D-18967722AA7E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SideBySide.Modules.SystemCleaner", "src\Modules\SideBySide.Modules.SystemCleaner\SideBySide.Modules.SystemCleaner.csproj", "{9A989090-E3BD-4954-8101-62E50DDB2136}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -245,6 +247,18 @@ Global
 		{44198241-3E72-483C-B79D-18967722AA7E}.Release|x64.Build.0 = Release|Any CPU
 		{44198241-3E72-483C-B79D-18967722AA7E}.Release|x86.ActiveCfg = Release|Any CPU
 		{44198241-3E72-483C-B79D-18967722AA7E}.Release|x86.Build.0 = Release|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Debug|x64.Build.0 = Debug|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Debug|x86.Build.0 = Debug|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Release|x64.ActiveCfg = Release|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Release|x64.Build.0 = Release|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Release|x86.ActiveCfg = Release|Any CPU
+		{9A989090-E3BD-4954-8101-62E50DDB2136}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -267,5 +281,6 @@ Global
 		{90949AFD-90E9-4388-B270-7DDE67D10E1C} = {5024E031-0D50-4DE7-8F36-685F2ECEE339}
 		{C396118E-EB51-49F4-8A71-BB51E37E97D3} = {5024E031-0D50-4DE7-8F36-685F2ECEE339}
 		{44198241-3E72-483C-B79D-18967722AA7E} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
+		{9A989090-E3BD-4954-8101-62E50DDB2136} = {C4379791-6FDC-C5E8-4D05-36A336DE5717}
 	EndGlobalSection
 EndGlobal

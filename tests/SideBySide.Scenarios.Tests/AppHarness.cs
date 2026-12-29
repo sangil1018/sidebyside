@@ -35,7 +35,13 @@ internal static class UiThread
     {
         var task = Dispatcher.InvokeAsync(scenario).Task.Unwrap();
         if (!task.Wait(TimeSpan.FromSeconds(timeoutSeconds)))
-            throw new XunitException($"시나리오가 {timeoutSeconds}초 안에 끝나지 않았습니다 (UI 스레드가 멈췄을 수 있음).");
+        {
+            // UI 스레드가 막힌 것인지, 끝나지 않는 작업(드라이브 읽기 등)을 기다리는 것인지 구분해 남긴다
+            var responsive = Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Input).Task.Wait(TimeSpan.FromSeconds(5));
+            throw new XunitException($"시나리오가 {timeoutSeconds}초 안에 끝나지 않았습니다 ("
+                                     + (responsive ? "UI 스레드는 응답함 — 끝나지 않는 비동기 작업을 기다리는 중" : "UI 스레드가 멈춤") + ").");
+        }
+
         task.GetAwaiter().GetResult();
     }
 
@@ -181,7 +187,9 @@ internal sealed class AppHarness : IDisposable
     public MainViewModel Vm => Window.ViewModel;
 
     /// <param name="configure">시작 설정 (창 구성·탭 경로·비교 옵션·모듈 켜기 등).</param>
-    public static async Task<AppHarness> StartAsync(Action<AppSettings>? configure = null, IReadOnlyList<string>? args = null)
+    /// <param name="services">서비스 바꿔 끼우기 (예: Windows 우클릭 메뉴 대신 가짜).</param>
+    public static async Task<AppHarness> StartAsync(Action<AppSettings>? configure = null, IReadOnlyList<string>? args = null,
+        Action<IServiceCollection>? services = null)
     {
         var dataDir = Path.Combine(Path.GetTempPath(), "sidebyside-scenario-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dataDir);
@@ -192,19 +200,23 @@ internal sealed class AppHarness : IDisposable
         new JsonSettingsStore(AppPaths.SettingsFile).Save(initial);
 
         var dialogs = new FakeDialogs();
-        var services = App.App.ConfigureServices(s => s.AddSingleton<IDialogService>(dialogs));
-        var settings = services.GetRequiredService<AppSettings>();
+        var provider = App.App.ConfigureServices(s =>
+        {
+            s.AddSingleton<IDialogService>(dialogs);
+            services?.Invoke(s);
+        });
+        var settings = provider.GetRequiredService<AppSettings>();
         L.Use(settings.Language);
         CommandRegistry.ApplyOverrides(settings.KeyBindings);
-        var theme = services.GetRequiredService<ThemeManager>();
+        var theme = provider.GetRequiredService<ThemeManager>();
         theme.Accent = settings.AccentColor;
         theme.Apply(settings.Theme);
 
-        var window = services.GetRequiredService<MainWindow>();
+        var window = provider.GetRequiredService<MainWindow>();
         Application.Current.MainWindow = window;
         window.Show();
         await window.ViewModel.InitializeAsync(args ?? []);
-        return new AppHarness(dataDir, dialogs, services, window);
+        return new AppHarness(dataDir, dialogs, provider, window);
     }
 
     public void Execute(string commandId) => Vm.Commands.Execute(commandId);
