@@ -35,7 +35,13 @@ internal static class UiThread
     {
         var task = Dispatcher.InvokeAsync(scenario).Task.Unwrap();
         if (!task.Wait(TimeSpan.FromSeconds(timeoutSeconds)))
-            throw new XunitException($"시나리오가 {timeoutSeconds}초 안에 끝나지 않았습니다 (UI 스레드가 멈췄을 수 있음).");
+        {
+            // UI 스레드가 막힌 것인지, 끝나지 않는 작업(드라이브 읽기 등)을 기다리는 것인지 구분해 남긴다
+            var responsive = Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Input).Task.Wait(TimeSpan.FromSeconds(5));
+            throw new XunitException($"시나리오가 {timeoutSeconds}초 안에 끝나지 않았습니다 ("
+                                     + (responsive ? "UI 스레드는 응답함 — 끝나지 않는 비동기 작업을 기다리는 중" : "UI 스레드가 멈춤") + ").");
+        }
+
         task.GetAwaiter().GetResult();
     }
 

@@ -437,6 +437,7 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         var matcher = BuildSearch(SearchText.Trim());
         if (matcher is null) return;
 
+        IsLoading = false; // 앞의 읽기는 여기서 취소됐다 (남겨 두면 변경 감시가 계속 미뤄진다)
         IsSearching = true;
         Error = null;
         HiddenCount = 0;
@@ -654,13 +655,14 @@ public sealed partial class TabViewModel : ObservableObject, IDisposable
         _refreshTimer.Start();
     }
 
-    private void OnRefreshTimer(object? sender, EventArgs e)
+    internal void OnRefreshTimer(object? sender, EventArgs e)
     {
         _refreshTimer.Stop();
         if (_suspended) return;
 
-        // 이름 편집 중에 목록을 다시 만들면 입력란이 사라지므로 편집이 끝날 때까지 미룬다
-        if (Items.Any(i => i.IsEditing))
+        // 이름 편집 중에 목록을 다시 만들면 입력란이 사라지므로 편집이 끝날 때까지 미룬다.
+        // 읽는 중에 다시 읽으면 앞의 읽기가 취소되어 이어질 일(새 폴더 이름 바꾸기 등)이 사라지므로 역시 미룬다
+        if (IsLoading || Items.Any(i => i.IsEditing))
         {
             _refreshTimer.Start();
             return;

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using SideBySide.App.Commands;
 using SideBySide.App.ViewModels;
 using SideBySide.Core.Settings;
 using SideBySide.Modules.SystemCleaner;
@@ -61,6 +62,53 @@ public class ContextMenuScenarios
         Assert.True(menu.Intercepted);
         Assert.Single(Directory.GetDirectories(files.Path));
         Assert.Empty(app.Dialogs.Errors);
+    });
+}
+
+/// <summary>새 폴더를 만든 직후의 이름 바꾸기.</summary>
+public class NewFolderScenarios
+{
+    /// <summary>
+    /// 새 폴더를 만들고 목록을 읽는 사이(큰 폴더·느린 드라이브) 변경 감시가 다시 읽기를 걸면,
+    /// 앞의 읽기가 취소되어 새 폴더의 이름 바꾸기가 시작되지 않았다.
+    /// </summary>
+    [Fact]
+    public void Rename_starts_even_when_the_watcher_fires_while_loading() => UiThread.Run(async () =>
+    {
+        using var files = new TempFolder();
+        files.File("a.txt");
+        using var app = await AppHarness.StartAsync(s => s.Left.Tabs = [files.Path]);
+        var tab = app.Vm.Left.ActiveTab;
+        await AppHarness.WaitUntilAsync(() => tab.Items.Any(i => i.Name == "a.txt"), "첫 목록");
+
+        app.Execute(CommandIds.NewFolder);
+        Assert.True(tab.IsLoading); // 아직 읽는 중에
+        tab.OnRefreshTimer(null, EventArgs.Empty); // 감시 타이머가 울린다
+
+        await AppHarness.WaitUntilAsync(() => tab.Items.Any(i => i.IsDirectory && i.IsEditing), "이름 바꾸기 시작", 3000);
+        Assert.Empty(app.Dialogs.Errors);
+    });
+
+    /// <summary>읽는 중에 하위 폴더 검색으로 넘어가도 '읽는 중' 상태가 남지 않아, 검색을 끝낸 뒤 자동 갱신이 계속된다.</summary>
+    [Fact]
+    public void List_keeps_following_changes_after_a_subfolder_search() => UiThread.Run(async () =>
+    {
+        using var files = new TempFolder();
+        files.File("a.txt");
+        using var app = await AppHarness.StartAsync(s => s.Left.Tabs = [files.Path]);
+        var tab = app.Vm.Left.ActiveTab;
+        await AppHarness.WaitUntilAsync(() => tab.Items.Any(i => i.Name == "a.txt"), "첫 목록");
+        tab.SearchSubfolders = true;
+        tab.SearchText = "a";
+        await tab.LoadAsync();
+        await AppHarness.WaitUntilAsync(() => !tab.IsSearching, "검색 끝");
+
+        tab.SearchText = string.Empty;
+        tab.SearchSubfolders = false;
+        files.File("b.txt");
+
+        await AppHarness.WaitUntilAsync(() => tab.Items.Any(i => i.Name == "b.txt"), "자동 갱신", 5000);
+        await AppHarness.WaitUntilAsync(() => !tab.IsLoading, "읽기 끝", 5000);
     });
 }
 
