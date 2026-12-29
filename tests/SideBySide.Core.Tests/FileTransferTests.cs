@@ -135,6 +135,43 @@ public class FileTransferTests
         Assert.False(Assert.Single(result.Items).CreatedNew);
     }
 
+    /// <summary>Windows는 아이콘 등을 꾸민 폴더에 읽기 전용 속성을 붙인다. 내용만 옮기고 빈 폴더를 남기면 안 된다.</summary>
+    [Fact]
+    public async Task Move_removes_read_only_source_folders_after_merging()
+    {
+        using var d = new TempDir();
+        d.File("src/data/a.txt", "a");
+        d.File("src/data/sub/b.txt", "b");
+        d.Dir("dest/data/sub");
+        var source = Path.Combine(d.Path, "src", "data");
+        var dest = Path.Combine(d.Path, "dest");
+        File.SetAttributes(Path.Combine(source, "sub"), FileAttributes.Directory | FileAttributes.ReadOnly);
+        File.SetAttributes(source, FileAttributes.Directory | FileAttributes.ReadOnly);
+
+        var result = await FileTransfer.RunAsync(TransferKind.Move, [source], dest, Always(ConflictChoice.Skip));
+
+        Assert.Empty(result.Errors);
+        Assert.False(Directory.Exists(source));
+        Assert.True(File.Exists(Path.Combine(dest, "data", "sub", "b.txt")));
+    }
+
+    /// <summary>건너뛴 파일이 남은 폴더는 지우지 않고, 속성도 건드리지 않는다.</summary>
+    [Fact]
+    public async Task Move_keeps_read_only_source_folder_when_something_was_skipped()
+    {
+        using var d = new TempDir();
+        d.File("src/data/a.txt", "mine");
+        d.File("dest/data/a.txt", "theirs");
+        var source = Path.Combine(d.Path, "src", "data");
+        File.SetAttributes(source, FileAttributes.Directory | FileAttributes.ReadOnly);
+
+        await FileTransfer.RunAsync(TransferKind.Move, [source], Path.Combine(d.Path, "dest"), Always(ConflictChoice.Skip));
+
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(source, "a.txt")));
+        Assert.True(File.GetAttributes(source).HasFlag(FileAttributes.ReadOnly));
+        File.SetAttributes(source, FileAttributes.Directory);
+    }
+
     [Fact]
     public async Task Move_whole_folder_on_same_volume()
     {
