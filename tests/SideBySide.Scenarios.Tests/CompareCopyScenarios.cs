@@ -153,9 +153,11 @@ public class CompareCopyScenarios
         Assert.Single(Directory.GetFiles(backupRoot, "*", SearchOption.AllDirectories));
 
         app.Execute(CommandIds.Undo);
-        await AppHarness.WaitUntilAsync(() => File.ReadAllText(target) == "right-newer-content", "실행 취소로 원래 내용 복원");
-        Assert.Equal(New, File.GetLastWriteTimeUtc(target));
+        // 기다리는 동안 대상 파일을 열지 않는다: 여는 순간이 앱의 되돌리기(이동)와 겹치면 서로 막는다
+        await AppHarness.WaitUntilAsync(() => File.GetLastWriteTimeUtc(target) == New, "실행 취소로 원래 파일 복원");
         await SettledAsync(app);
+        Assert.Equal("right-newer-content", File.ReadAllText(target));
+        Assert.Equal(New, File.GetLastWriteTimeUtc(target));
         Assert.Empty(Directory.GetFiles(backupRoot, "*", SearchOption.AllDirectories));
         Assert.Empty(app.Dialogs.Errors);
     });
