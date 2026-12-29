@@ -14,6 +14,11 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="WebShare.html" LogicalName="WebShare.html" />
   </ItemGroup>
 
   <ItemGroup>
