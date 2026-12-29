@@ -155,6 +155,9 @@ SideBySide.App  (WPF, MVVM)        ──▶  SideBySide.Shell (Win32/COM)  ─�
 
 ### 독립 앱 호환
 - Direct Connect는 AgentZi Direct Connect(Flutter) 앱과 와이어 호환 (`Modules.DirectConnect/Protocol.cs` 머리 주석). 탐색은 58732 수신 소켓(SO_REUSEADDR) + 핑 전용 임시 포트 소켓 2개라 같은 PC의 독립 앱과 공존한다.
+- Direct Connect의 LocalSend 호환은 프로토콜 v2.2 (`LocalSend*.cs`). UDP 멀티캐스트 224.0.0.167:53317로 알리고 HTTPS 53317에서 받는다. 상호 TLS이고 상대는 인증서 SHA-256 지문으로 고정한다('항상 받기'도 지문 기준, 지문을 증명하지 않은 기기는 기억하지 않는다). 이 PC의 인증서는 DPAPI로 암호화해 모듈 설정에 둔다.
+- 휴대폰 브라우저 공유(`WebShareServer.cs`, `WebShare.html`)는 PairDrop의 사용 방식만 빌렸고 외부 신호 서버·WebRTC는 쓰지 않는다. 브라우저가 자체 서명 인증서를 막아 HTTP이며, 켤 때마다 새로 만드는 비밀 링크가 유일한 출입 조건이다. 틀린 링크를 반복한 주소는 잠시 막고, 보낼 목록에 있는 파일만 보인다. 도구를 닫으면 '화면을 닫아도 받기'여도 끝난다.
+- 두 서버는 직접 만든 `MiniHttpServer`를 쓴다. HttpListener는 관리자 권한(URL ACL)이, Kestrel은 ASP.NET 런타임이 필요하기 때문이다. 사설망 밖의 주소는 연결 단계에서 끊는다.
 - LAN 공유는 lan_share_setup과 같은 IP·DNS·공유 이름·기본 폴더·설명을 쓴다. 방화벽 그룹은 언어 무관 간접 이름(`@FirewallAPI.dll,-28502`, `-32752`).
 
 ## 테스트·자동화 실행
@@ -180,6 +183,6 @@ SideBySide.App  (WPF, MVVM)        ──▶  SideBySide.Shell (Win32/COM)  ─�
 | 시퀀스 뷰어 디코드 | 전용 스레드 (코어 수 - 1, 낮은 우선순위), 최신 요청 우선, 메모리 예산 LRU |
 | 시퀀스 뷰어 합성 | 모두 Normal이면 WPF(GPU) 레이어 합성, 특수 블렌드는 `Parallel.For` 행 단위 CPU 합성 |
 | 임시 파일 검사 | 카테고리마다 스레드 풀 동시 실행 |
-| Direct Connect | 비동기 소켓 (UDP 탐색 2개, TCP 받기 서버·연결별 작업) |
+| Direct Connect | 비동기 소켓 (UDP 탐색 2개 + LocalSend 멀티캐스트, TCP 받기 서버 3종(58733·53317·53318)·연결별 작업). 화면 갱신만 Dispatcher로 |
 
 UI 컬렉션 변경은 항상 UI 스레드에서 한다 (`await` 후 컨텍스트 복귀 또는 `Dispatcher.BeginInvoke`).
