@@ -91,7 +91,7 @@ public static class ModuleCatalog
         {
             Id = "directconnect",
             Title = L.T("Direct Connect"),
-            Description = L.T("같은 Wi-Fi의 휴대폰·PC와 파일을 바로 주고받습니다 (AgentZi Direct Connect 앱과 호환)."),
+            Description = L.T("같은 Wi-Fi의 휴대폰·PC와 파일·글을 바로 주고받습니다. LocalSend 앱과 연결되고, 앱이 없는 휴대폰은 QR 코드로 브라우저에서 씁니다."),
             Glyph = Glyphs.DirectConnect,
             MenuText = L.T("Direct Connect로 보내기…"),
             AppliesTo = c => !c.OnBackground && c.Paths.Count > 0 && c.Paths.All(File.Exists),

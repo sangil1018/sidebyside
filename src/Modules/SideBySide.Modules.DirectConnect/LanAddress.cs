@@ -4,7 +4,7 @@ using System.Net.NetworkInformation;
 namespace SideBySide.Modules.DirectConnect;
 
 /// <summary>휴대폰이 이 PC로 접속할 수 있는 주소 하나.</summary>
-internal sealed record LanAddress(IPAddress Address, string Adapter, bool HasGateway)
+public sealed record LanAddress(IPAddress Address, string Adapter, bool HasGateway)
 {
     public string Label => $"{Address} — {Adapter}";
 
