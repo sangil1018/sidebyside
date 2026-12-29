@@ -1159,8 +1159,29 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private async Task<bool> TransferAsync(IReadOnlyList<string> sources, string destination, bool move)
     {
-        var result = await _transfers.TransferAsync(move ? TransferKind.Move : TransferKind.Copy, sources, destination);
+        var result = move
+            ? await MoveAsync(sources, destination)
+            : await _transfers.TransferAsync(TransferKind.Copy, sources, destination);
         return RecordUndo(result, destination, move);
+    }
+
+    /// <summary>
+    /// 이동. 옮길 폴더(와 옮겨 갈 자리) 안을 보고 있는 탭은 그동안 변경 감시를 멈춘다:
+    /// 앱 자신의 감시가 폴더를 붙잡고 있으면 이동이 거부되어 원본이 그대로 남는다.
+    /// </summary>
+    private async Task<TransferResult> MoveAsync(IReadOnlyList<string> sources, string destination)
+    {
+        var roots = sources.Concat(sources.Select(s => Path.Combine(destination, Path.GetFileName(Path.TrimEndingDirectorySeparator(s))))).ToList();
+        var tabs = Left.Tabs.Concat(Right.Tabs).Where(t => !t.IsThisPc && roots.Any(r => PathNames.IsSameOrChildOf(t.Path, r))).ToList();
+        foreach (var tab in tabs) tab.PauseWatching();
+        try
+        {
+            return await _transfers.TransferAsync(TransferKind.Move, sources, destination);
+        }
+        finally
+        {
+            foreach (var tab in tabs) tab.ResumeWatching();
+        }
     }
 
     /// <summary>
@@ -1239,7 +1260,7 @@ public sealed partial class MainViewModel : ObservableObject
                     var all = true;
                     foreach (var group in created.GroupBy(i => Path.GetDirectoryName(i.Source)!, StringComparer.OrdinalIgnoreCase))
                     {
-                        var back = await _transfers.TransferAsync(TransferKind.Move, group.Select(i => i.Destination).ToList(), group.Key);
+                        var back = await MoveAsync(group.Select(i => i.Destination).ToList(), group.Key);
                         all &= !back.Cancelled && back.Errors.Count == 0;
                     }
 
