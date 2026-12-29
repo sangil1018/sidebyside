@@ -88,7 +88,17 @@ public sealed class TransferItem(TransferDirection direction, string fileName, l
 }
 
 /// <summary>받기 요청 (승인 판단용).</summary>
-public sealed record IncomingRequest(IPAddress Address, string SenderName, string FileName, long FileSize, Peer? Peer);
+public sealed record IncomingRequest(IPAddress Address, string SenderName, string FileName, long FileSize, Peer? Peer)
+{
+    /// <summary>한 번에 보내려는 파일 수. 여럿이면 <see cref="FileName"/>은 첫 파일, <see cref="FileSize"/>는 합계.</summary>
+    public int FileCount { get; init; } = 1;
+
+    /// <summary>'항상 받기'로 기억할 ID. 상대를 확인할 수 없으면 null (매번 묻는다).</summary>
+    public string? TrustId { get; init; } = Peer?.Id;
+}
+
+/// <summary>파일이 아니라 글로 온 것 (메시지·링크).</summary>
+public sealed record IncomingText(string SenderName, string Text);
 
 /// <summary>
 /// TCP 전송 (transfer_service.dart 이식, 와이어 호환). 받기 서버는 다음을 막는다:

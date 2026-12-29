@@ -156,6 +156,23 @@ public static class Protocol
         return clean;
     }
 
+    /// <summary>
+    /// 폴더를 통째로 보낼 때의 이름(<c>여행/a.jpg</c>)을 저장 폴더 안의 안전한 상대 경로로. 조각마다 <see cref="SanitizeFileName"/>을 거치고
+    /// 빈 조각·<c>.</c>·<c>..</c>은 버리므로 폴더 밖으로 나갈 수 없다.
+    /// </summary>
+    public static string SanitizeRelativePath(string? name)
+    {
+        const int maxDepth = 16;
+        const int maxLength = 200;
+        var parts = (name ?? string.Empty).Replace('\\', '/').Split('/')
+            .Where(p => p.Trim() is not ("" or "." or ".."))
+            .Select(SanitizeFileName)
+            .ToList();
+        if (parts.Count == 0) return "file";
+        var path = string.Join('\\', parts);
+        return parts.Count > maxDepth || path.Length > maxLength ? parts[^1] : path;
+    }
+
     /// <summary>이름이 겹치면 원본 앱과 같은 <c>이름 (n).확장자</c>.</summary>
     public static string UniquePath(string folder, string fileName)
     {
